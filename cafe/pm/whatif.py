@@ -38,7 +38,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
-from scipy.stats import qmc
+from scipy.stats import binom, qmc
 
 from . import budget, report, stage1
 from .config import ConfigError, _in_box, utc
@@ -422,9 +422,13 @@ def fit_class(df: pd.DataFrame, cls: str, path: Any, code_digest: str | None = N
     gate = max(deb, fresh_info.get("rmse_fresh_debiased", 0.0))
     acc = dict(rmse_ok=bool(gate <= LIMITS["rmse"]), coverage_ok=bool(abs(h["coverage"]["p_fail"] - h["nominal"]) <= LIMITS["coverage"]),
                query_ok=bool(q <= LIMITS["query_ms"]))
+    # a calibrated emulator's held-out hit count is Binomial(n_test, nominal); on 20 to 30 points that alone misses the +-0.05 gate often
+    k = np.arange(h["n_test"] + 1)
+    chance = float(binom.pmf(k[np.abs(k / max(h["n_test"], 1) - h["nominal"]) > LIMITS["coverage"] + 1e-12], h["n_test"], h["nominal"]).sum())
     return em, dict(info, trained=True, n_train=h["n_train"], n_test=h["n_test"], nominal=h["nominal"], rmse=h["rmse"], coverage=h["coverage"],
-                    query_ms=q, noise_floor_rmse=floor, rmse_debiased=deb, rmse_gate=gate, **fresh_info, draws=DRAWS, acceptance=acc,
-                    threshold=em.threshold, multi_fidelity=em.multi_fidelity)
+                    coverage_raw_p=h["coverage_raw_p"], coverage_chance_fail=chance,
+                    query_ms=q, noise_floor_rmse=floor, rmse_debiased=deb, rmse_gate=gate, **fresh_info,
+                    draws=DRAWS, acceptance=acc, threshold=em.threshold, multi_fidelity=em.multi_fidelity)
 
 
 def train(table: Any, classes: Any, path: Any = None, df: pd.DataFrame | None = None, code_digest: str | None = None,
