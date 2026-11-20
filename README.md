@@ -127,10 +127,15 @@ The quotes, links and what each number is read as are in `DECISIONS.md` rows 108
 
 On 2023-03-07 17:00 UTC at 10° N, 95° W, using WRF wind, HYCOM currents and WAVEWATCH III waves, with 16 runs each:
 
-| Deployment | Result |
-|---|---|
-| Petrel glider surveys 2 km north at 5–100 m; Tern boat stays over it (1 km modem); Gnat quad relays 30 m above the boat for 20 min, then flies home (300 m radio) | Both range requirements **GO** (the pairs peak at 222 m and 55 m apart). Glider GO (79 min); boat GO (within 11 m of the glider). Quad **MARGINAL**: it lands with 22 % battery and runs flat in 1 of 15 runs, so shorten its stint or carry more battery. |
-| Same glider deployed 8 km from a boat holding station, 2 km modem | Link **NO-GO**: never in range, 9.4 km apart. The glider also can't cover its 2 km in the 1 h given (0.33 m/s). |
+| Deployment | With perfect sensors | With sensors on (the default through the API) |
+|---|---|---|
+| Petrel glider surveys 2 km north at 5–100 m; Tern boat stays over it (1 km modem); Gnat quad relays 30 m above the boat for 20 min, then flies home (300 m radio) | Both range requirements **GO** (the pairs peak at 222 m and 55 m apart). Glider GO (79 min); boat GO (within 11 m of the glider). Quad **MARGINAL**: it lands with 22 % battery and runs flat in 1 of 15 runs, so shorten its stint or carry more battery. | **NO-GO.** The glider dead-reckons the whole leg (it does not come up for a fix in these two hours) and cannot feel the current: it takes itself to have arrived after 96 min while 629 m from the point (9 runs in 10 within 787 m). The boat follows where the glider says it is, so it is up to 683 m from where the glider really is, against the 300 m asked. The glider–boat requirement is **MARGINAL** (13 of 15 runs; up to 658 m apart, gaps up to 8 min); boat–quad is GO (55 m). The quad passes 7 runs of 15: flying home, in 5 runs it ends more than 3 m from where it takes itself to be (a 2.5 m GPS against a 3 m tolerance), besides the battery runs. |
+| Same glider deployed 8 km from a boat holding station, 2 km modem | Link **NO-GO**: never in range, 9.4 km apart. The glider also can't cover its 2 km in the 1 h given (0.33 m/s). | The same verdicts: link **NO-GO**, never in range (9.6 km apart at the widest); the glider runs out of time; the boat holds within 9 m of its station. |
+
+What would pass the first deployment with sensors on is in its advice: a goto tolerance for the glider of at least 836 m, or a fix before the point (a
+smaller `surface_min` on the glider; a DVL helps only within 50 m of the seafloor). The perfect-sensor column is what `cafe._tepex_api`
+gave through the deployed app; flying the first deployment directly through `cafe.mission` on orca on 2026-11-20 gave the same numbers. The sensors-on
+column is from the same direct runs at this code (the deployed app does not run it yet). Sensors on took 4 % longer to compute (6,578 s against 6,304 s).
 
 These are the example platforms. Swap in the real designs when their numbers arrive. Their design ids (what
 `design` takes in a mission or live session):
