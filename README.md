@@ -52,6 +52,7 @@ Everything in `site/` is static: the quick check runs on the viewer's own machin
 | **A drone** | Hangar → *Add a design*. Either a **simple shape** (torpedo AUV, buoyancy glider, cylinder pod, monohull, catamaran, quadcopter frame: a few dimensions in metres) or a **3-D model file** (STL/OBJ/PLY/glTF/3MF/STEP; for a sub, also how it moves: propeller + fins, buoyancy glider, or six-thruster ROV). Plus mass (blank for a sub = neutrally buoyant), propulsion or pump power, battery, electronics load, material and wall thickness. |
 | **Where & when** | Plan → pick the time, add drones with a start point and legs (`goto`, `hold`, `follow` another drone). |
 | **Keep in range** | Plan → *Add a range requirement*: drones A and B within N metres (3-D or horizontal), for at least X % of the time, optionally only during a time window. |
+| **Sensors** | API only for now (the web form has no Sensors fields yet). A mission and a live session take `"sensors": "on"` (the default through the API) or `"perfect"` (the robots fly on the true state). A design's spec takes a `sensors` object, for example `"sensors": {"gps": {"cep_m": 1.5}, "dvl": {}, "acoustic": {"loss": 0.2}}`: a sensor you leave out has the default of its kind, `false` removes it (only `gps`, `dvl`, `acoustic` and `radio` can go), an object overrides its numbers, and a DVL is fitted only when you ask for one. A glider's drone takes `surface_min` (1 to 1440 minutes, default 180): how often it comes up for a GPS fix. A bad value is a 400 that names the field. See *What the robots know*. |
 
 **Or all from one file:** put your CAD files in `lab/cad/`, fill in the numbers and the deployment in
 [`lab/fleet.json`](lab/fleet.json), then
@@ -83,16 +84,44 @@ Each design is characterized once, and every plan reuses the result:
 ## What comes out
 
 - A verdict for each drone and each range requirement, as a Wilson interval over Monte Carlo runs that
-  vary weather error, CFD uncertainty, propulsion and battery spread. Shown as signal flags:
+  vary weather error, CFD uncertainty, propulsion and battery spread and, with sensors on, each sensor's error. Shown as signal flags:
   **C** GO (≥ 90 %), **U** MARGINAL, **N** NO-GO. Every failure comes with its reason (battery empty,
-  out of range for 14 min, below rated depth, hit the seafloor, ran aground, capsized, ran out of time) and,
+  out of range for 14 min, below rated depth, hit the seafloor, ran aground, capsized, ran out of time, and,
+  with sensors on, *goto ended over N m from where it took itself to be (navigation error)*) and,
   where it can be computed, the change that would pass: Wh short for the battery, Hs against the design-category
   limit, peak separation and minutes out of range for a range requirement, depth against rated depth, the current
-  against top speed. Cards say when the design is an example (`sample`) or a drag/resistance is an estimate.
+  against top speed, and for a navigation failure the tolerance or the better position source that would pass (a more accurate GPS, a DVL within reach of the seafloor, a surfacing for a fix). Cards say when the design is an example (`sample`) or a drag/resistance is an estimate.
 - **Reach maps**: where a drone can get to from a point in the hours you give it, or get to and back.
   Built on Zermelo navigation over the real current or wind field. A glider sees the current averaged
   over its dive band.
 - Replay of every track on the map, with a 3-D view of each design and its FEA stress field.
+
+## What the robots know (sensors)
+
+With `"sensors": "on"` each robot flies on what its sensors would give it, and is still scored on the truth. Through the API this is the default; `"perfect"` gives the robots the true state, as cafe did before sensor models.
+
+- **The error model.** A reading is the truth of a moment ago (lag), times a scale error and plus a bias (both drawn once per run), plus a slow wander, plus noise per sample, sampled at the sensor's rate and only while the sensor can work. A sub's GPS works only with its antenna out of the water.
+- **The estimate has no filter.** It is the last position fix carried forward by the measured velocity. A sub under water dead-reckons from its compass and its speed through the water, corrected by the current it measured at its last surfacing (the Slocum's "set and drift"); with a DVL locked on the seafloor (0.05 to 50 m above it) it integrates the DVL's velocity instead. Roll, pitch, body rates and vertical speed are read true. A glider comes up for a GPS fix every `surface_min` minutes (default 180: an assumption).
+- **Scored on the truth.** Failures (battery, seafloor, depth, grounding), hold and follow errors and every range requirement use the true state. A hold is held where the robot takes itself to be. A goto ends when the robot believes it is within the tolerance, and fails when it was then further than the tolerance from where it took itself to be; the leg reports the true distance from the point (`miss_m_p50`, `miss_m_p90`) and the navigation error (`nav_err_m_p50`, `nav_err_m_p90`) beside it.
+- **Between robots.** Above water each end sends its own position by radio once a second and the range is the distance between the two estimates. With either antenna under water it is an acoustic exchange if both carry a modem (a quad has none): a slant range with the pair's sound-speed error and the modem's noise, available after the two-way travel time, at least a second apart. Nothing passes beyond the range requirement's `max_m`. A follower aims at its leader's last reported position, carried forward by the reported velocity for at most 5 s.
+- **Random draws.** Each drone's sensors have their own generator, seeded from the mission seed, so switching sensors on changes no other draw. The nominal run (sample 0 of a batch) has the sensors' limits (rate, lag, no GPS under water, the unknown current) but none of their random error; a single run, such as a live session, has the error.
+
+What each robot carries by default (`sensors.DEFAULTS`; quad: GPS, compass, barometer, radio; boat: GPS, compass, acoustic modem, radio; sub or glider: GPS, compass, depth sensor, dead reckoning, acoustic modem, radio, and a DVL only if the design asks). A number is published only where a source is named; every other one is an assumption:
+
+| Sensor | The model uses | Source |
+|---|---|---|
+| GPS | 2.5 m CEP (2.12 m per axis, derived), 0.05 m/s per axis, 5 Hz, 0.12 s lag | u-blox NEO-M8N data sheet (UBX-15031086); the lag is ArduPilot's u-blox driver. **Assumed:** the error wanders over 600 s, and a fix takes 60 s once the antenna is out (the Slocum manual says 5 to 10 minutes) |
+| Compass | 2.0 deg RMS, one bias per run | VectorNav VN-100 product brief. The magnetometers on autopilot GPS modules publish no figure, so this is a stand-in; the one bias per run is **assumed** |
+| Depth sensor (sub, glider) | +-0.5 m down to 50 m, +-1.0 m to 190 m, +-2.0 m beyond, plus 2 mm noise | TE MS5837-30BA data sheet: +-50, +-100 and +-200 mbar by pressure range (converted to metres of depth by us) |
+| Barometer (quad) | 0.10 m noise per sample | TE MS5611-01BA03 data sheet ("altitude resolution of 10 cm", used as noise); **assumed:** sampled at 50 Hz |
+| DVL (only if asked) | 1.01 % of speed, bottom lock 0.05 to 50 m above the seafloor, 4 Hz | Water Linked DVL A50 data sheet; read as one sigma |
+| Dead reckoning (sub, glider) | 0.03 m/s speed error | Merckelbach, Smeed and Griffiths 2010, for the Slocum. **Assumed** for propeller subs |
+| Acoustic modem | 0.1 m noise, a sound speed good to 0.5 m/s, no packet lost | Blueprint SeaTrac X150 data sheet; Sea-Bird Application Note 06. **Assumed:** a nominal 1500 m/s, and no loss (no measured open-ocean figure was found; set `loss`) |
+| Radio | each end's position once a second, no error added | **Assumed** |
+
+The quotes, links and what each number is read as are in `DECISIONS.md` rows 1073 to 1092. The numbers are checked against their sheets in Receipts, group *Sensors*.
+
+**With real firmware (the Emulator page).** The IMU, attitude and velocity sent to ArduPilot SITL stay true (SITL adds its own IMU noise, which matches a Pixhawk-class IMU's data sheet to about 20 %). The position sent is the truth plus the robot's navigation error, because SITL's simulated GPS has no horizontal error of its own. SITL is told the GPS rate, lag and velocity error and the barometer or depth noise. A sub under water with no DVL lock gets SITL's GPS switched off, and ArduSub's position modes need a position, so such a run fails with that reason. The mission script acts on the position the firmware reports and is scored on the truth; a follower reads its leader's reported position directly (the radio or acoustic link is not in the emulator); the compass error is not in the emulator. Checked by hand on 2026-11-20, one run each, not an automated test: a quad through ArduCopter and a thruster sub with a DVL through ArduSub were GO; the same sub without a DVL failed, as said.
 
 ## Example: the TEPEX chain (`./run.sh python -m cafe._tepex_api`)
 
@@ -147,11 +176,26 @@ api = "http://100.108.213.121:8740/api/live"
 s = requests.post(api, json={"t0": "2023-03-07T17:00", "hours": 2, "drones": [
         {"id": "g1", "design": "sample-petrel", "start": [10.0, -95.0, 5]},
         {"id": "boat", "design": "sample-tern", "start": [10.0, -95.01, 0]}],
-    "links": [{"a": "g1", "b": "boat", "max_m": 2000}]}).json()
+    "links": [{"a": "g1", "b": "boat", "max_m": 2000}]}).json()      # add "sensors": "perfect" for the true state
 st = requests.post(f"{api}/{s['id']}/step", json={"seconds": 60, "targets": {
         "boat": {"lat": 10.0, "lon": -95.0, "speed": 1.0}}}).json()
-print(st["drones"]["boat"], st["links"])
+boat = st["drones"]["boat"]
+print(boat["lat"], boat["lon"], boat["position_source"], boat["fix_age_s"])   # what the boat knows
+print(boat["truth"]["lat"], boat["truth"]["lon"])                              # where it really is
+print(st["links"])                                                             # the measured range, and under "truth" the real one
 ```
+
+Sensors are on unless you say `"sensors": "perfect"`, so what your code reads is what the robots would know.
+The top level of each drone is its navigation estimate: `lat`, `lon`, `z`, `heading_deg`, `ground_speed`,
+`vertical_speed`, `position_source` (`"gps"`, `"dvl"` or `"dead reckoning"`), `fix_age_s`, and `sensors` (each
+sensor's latest reading and the time `t` it was valid at; a reading keeps its `t` until the sensor samples again),
+then `battery_left`, `alive`, `failure`, `z_meaning` and `truth` (the real `lat`, `lon`, `z`, `heading_deg`,
+`ground_speed`, `vertical_speed`, `flow_ne` and `flow_kind`: use it to score your code). A link has the measured
+`distance_m` (null until there is one), `age_s`, `via` (`"radio"` or `"acoustic"`) and `truth` (`distance_m`,
+`in_range`). With `"sensors": "perfect"` the top level equals `truth`, `sensors` is null, and `position_source`
+and `via` are `"truth"`. **This changed what an existing script reads:** the same top-level keys now hold the
+estimate, and `in_range` and `flow_ne` moved under `truth`. The built-in autopilot flies on the same estimate.
+Your code reads every robot's estimate directly, with no radio or acoustic link between it and the robots.
 
 `hours` (0.5–48, default 6) is how long the session can run; its weather and ocean are loaded when it is
 created, so the first session in a new area takes a few minutes while HYCOM currents download (cached
@@ -167,7 +211,7 @@ and yaw moment at 4–12° drift against the DARPA SUBOFF captive-model tests (R
 collapse against Bresse. It also checks a free-free tube's bending stress under inertia relief against
 beam theory, and quad hover RPM against bench data. Reach is checked against exact Zermelo times, link
 statistics against exact geometry, and fast mode against ArduCopter firmware on the same mission.
-Context rows are shown for orientation and never count as a pass.
+Context rows are shown for orientation and never count as a pass. The Sensors group reads each sensor model back against the figure of the data sheet it comes from (12 rows: a statistic of 40,000 draws against the sheet, or an exact case); `python -m cafe.pm receipts` does not list it yet, `./run.sh python -m cafe.receipts` does.
 
 Run them: `./run.sh python -m cafe.receipts /work/runs` (the directory must exist, so on a new machine `mkdir -p` it or leave the argument out; any other first word is a usage error, exit 2, before anything runs). The slow CFD cases are produced once with
 `python -m cafe.cfd external torpedo /work/runs/t1`, `... surface wigley /work/runs/w1` and
@@ -177,7 +221,7 @@ Run them: `./run.sh python -m cafe.receipts /work/runs` (the directory must exis
 
 `geom.py` meshes, samples, hydrostatics · `shapes.py` simple shapes and their structural parts ·
 `env.py` WRF + waves + gusts · `ocean.py` HYCOM / WW3 · `cfd.py` OpenFOAM · `fea.py` CalculiX ·
-`hangar.py` characterization · `vehicle.py` · `dyn.py` 6-DOF · `ctrl.py` autopilots ·
+`hangar.py` characterization · `vehicle.py` · `dyn.py` 6-DOF · `ctrl.py` autopilots · `sensors.py` sensor models, the navigation estimate, what two robots learn of each other ·
 `mission.py` fleet missions, links, verdicts · `reach.py` · `live.py` your-code sessions ·
 `emulator.py` ArduPilot SITL bridge · `worker.py` job queue · `receipts.py` · `app.py` + `static/`.
 
@@ -217,4 +261,10 @@ the app, not by the pre-mission pipeline; if they are lost, rebuild `Rover-4.7.1
   hollow tubes. Uploaded meshes with needle tips or knife edges can't carry a shell wall there; use
   the simple shapes or round them off.
 - ArduSub has no fin control, so finned torpedoes and gliders run in fast mode only, not in the emulator.
+- A boat did not fly in the emulator when it was tried on 2026-11-20 (the example boat, one mission): ArduRover raised an EKF failsafe right after arming,
+  with perfect sensors too and on the code from before the sensor models (DECISIONS 1093). Quads and thruster subs flew.
+- **Sensors: what is not simulated.** IMU noise and any sensor-fusion filter in fast mode (the estimate is the last fix carried forward by the measured velocity); the compass error in the firmware emulator; USBL bearing; acoustic multipath, shadow zones and ray bending; acoustic packet loss, unless you set `loss` (no measured open-ocean figure was found); GPS wash-over at the sea surface; weather drift of the barometer; sensor failures; a robot's battery reading (read true). The GPS errors of two nearby robots are drawn independently, though real receivers near each other share part of their error, so the relative error between two robots is overstated. Through the live API your code reads every robot's estimate directly, with no link between it and the robots. A GO with sensors on is a GO against the listed errors only.
+- **Sensors: the assumptions.** The GPS error wanders over 600 s; a fix takes 60 s once a sub's antenna is out of the water (the Slocum manual says 5 to 10 minutes); the antenna is out when the sub's centre is within 0.5 m of the surface; a glider comes up every 180 min; the dead-reckoning speed error is 0.03 m/s for propeller subs (published for the Slocum only); the speed of sound is a nominal 1500 m/s; the radio sends once a second; the barometer is sampled at 50 Hz; the compass figure is a VectorNav VN-100's (the magnetometers on autopilot GPS modules publish none) and is one constant bias per run; the DVL's 1.01 % and the GPS velocity's 0.05 m/s are read as one sigma. Each is a field you can override (`sensors` in the design, `surface_min` on the drone). The lab's own sensors and surfacing interval are in `QUESTIONS_FOR_LAB.md` item 21.
+- Sensors in the firmware emulator were checked by hand, one run each, on 2026-11-20, and not by an automated test (DECISIONS 1088). A sub with no position source (under water, no DVL lock) cannot hold a position in ArduSub: the run fails and says so.
+- The web UI has no Sensors fields yet: they come with the `ui-refresh` redesign, which is not merged (its Autopilot page says sensor noise is not simulated, and that sentence changes with it). Until then sensors are set through the API.
 - Deliberate shortcuts are marked `ponytail:` in the code.

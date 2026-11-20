@@ -296,7 +296,7 @@ class World:
                     acc = oacc[:, 0] * [1, 1, -1]
                 tgt, v_cap, yaw = _targets(d, self.by_id, B)
                 bel = d.sense.bel if d.sense else d.st       # the autopilot flies on what the sensors give it; the physics and the scoring stay true
-                if d.sense and d.surface_s:
+                if d.sense and d.surface_s and "gps" in d.sense.s:           # no GPS fitted: no fix to come up for
                     d.ap.surfacing = (tt - d.sense.fix_t >= d.surface_s) & ~d.done
                 v_des, dist = d.ap.velocity_cmd(bel.p, tgt, v_cap)
                 cmd = d.ap(bel, v_des, d.sense.flow if d.sense else flow, d.dt)
@@ -314,9 +314,12 @@ class World:
                     for arr, old in zip((d.st.p, d.st.v, d.st.w, d.st.q, d.st.energy_wh), keep):
                         arr[parked] = old[parked]
                 if d.sense:
+                    held = d.sense.p[parked].copy() if parked.any() else None
                     near_top = k == "uuv" and (d.st.p[:, 2] < 3.0).any()      # a sub's antenna is judged against the wave above it, not the mean level
                     eta = d.waves.eta(d.st.p[:, None, 0], d.st.p[:, None, 1], d.st.t)[:, 0] if near_top else 0.0
                     d.sense.update(d.st, flow, d.dt, e.get("floor"), eta)
+                    if held is not None:       # a finished drone is recovered where it finished: its estimate stays there, as its true position does
+                        d.sense.p[parked] = held
                 d.sat += (np.abs(cmd).max(1) > 0.98) * d.dt
                 _advance_legs(d, dist, B, self.by_id)
             _limits(d)
