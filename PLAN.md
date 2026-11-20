@@ -74,7 +74,7 @@ limits, environmental limits (wind > max airspeed, Hs > operability, depth > cru
 start-time jitter, wave/gust seeds. Verdict: GO (≥90 %) / MARGINAL (60–90 %) / NO-GO, with the
 reason in a sentence.
 
-Navigation realism: with `"sensors": "on"` (the default through the API) each robot flies on an estimate built from modelled sensors and is scored on the truth: a sub has GPS only with its antenna out of the water, dead-reckons below it (corrected by the current it measured at its last surfacing) or integrates a DVL near the seafloor, and a glider comes up for a fix on a schedule, since "hold over a point" for a sub is limited by navigation as much as by thrust. The models, their sources and what is not simulated are in `cafe/sensors.py` and `DECISIONS.md` rows 1073 to 1092; there is no filter and no IMU noise in fast mode, and the firmware emulator is sent the position with its error.
+Navigation realism: with `"sensors": "on"` (the default through the API) each robot flies on an estimate built from modelled sensors and is scored on the truth: a sub has GPS only with its antenna out of the water, dead-reckons below it (corrected by the current it measured at its last surfacing) or integrates a DVL near the seafloor, and a glider comes up for a fix on a schedule, since "hold over a point" for a sub is limited by navigation as much as by thrust. The models, their sources and what is not simulated are in `cafe/sensors.py` and `DECISIONS.md` rows 1086 to 1105; there is no filter and no IMU noise in fast mode, and the firmware emulator is sent the position with its error.
 
 ## 6. Emulator
 
