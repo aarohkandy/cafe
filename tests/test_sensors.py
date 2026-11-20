@@ -3,6 +3,7 @@ that stays on the truth. Every test here fails on the tree before the sensor mod
 `sensors`, and the autopilot reads the true state."""
 import contextlib
 import json
+import pathlib
 import re
 
 import numpy as np
@@ -649,3 +650,45 @@ def test_a_glider_with_no_gps_does_not_come_up_for_a_fix_it_cannot_take(sea, gli
         deepest[name] = d.max_depth[0]
         assert (getattr(d.ap, "surfacing", None) is None) == (name == "none")
     assert deepest["none"] > 50.0 and deepest["gps"] < 35.0                               # one dives on; the other is called up every minute
+
+
+# ------------------------------------------------------------------------------------------------------------------------ the form and the robot's page
+STATIC = pathlib.Path(__file__).parent.parent / "cafe" / "static"
+
+
+def test_the_form_is_offered_the_sensors_of_the_model():
+    got = app().sensor_defaults()
+    assert got == dict(defaults=sensors.DEFAULTS, fits=sensors.FITS, optional=sensors.OPTIONAL, removable=sensors.REMOVABLE)
+    assert '"cep_m": 2.5' in json.dumps(got, allow_nan=False)                             # it goes out as plain JSON
+
+
+def test_a_robots_page_is_told_what_it_navigates_with(tmp_path, monkeypatch):
+    a = app()
+    monkeypatch.setattr(a, "DESIGNS", tmp_path)
+    specs = dict(sub=dict(kind="uuv", name="s", sensors=dict(dvl={}, gps=dict(cep_m=1.5))), quad=dict(kind="uav", name="q"), broken=dict(name="no kind"))
+    for name, spec in specs.items():
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "spec.json").write_text(json.dumps(spec))
+        (tmp_path / name / "status.json").write_text('{"state": "done"}')
+    sub = a.get_design("sub")["sensors"]
+    assert sub == sensors.resolve("uuv", dict(dvl={}, gps=dict(cep_m=1.5))) and sub["gps"]["cep_m"] == 1.5 and sub["dvl"] == sensors.DEFAULTS["dvl"]
+    assert a.get_design("quad")["sensors"] == sensors.resolve("uav") and a.get_design("broken")["sensors"] is None
+
+
+def test_the_forms_sensor_fields_are_fields_of_the_model_and_the_page_fits_a_server_without_them():
+    """The Sensors group of the Add-a-robot form: hidden until the server says it has sensor models (`/api/sensors`), every sensor it names is one of
+    the model's, every number field is a field of that sensor, and there is a tick for each sensor that can be left off or asked for. A server without
+    sensor models (an older backend under this page) keeps the sentence that is true of it, and is sent no `sensors`."""
+    html, js = (STATIC / "index.html").read_text(), (STATIC / "app.js").read_text()
+    group = re.search(r'<fieldset class="group" id="sensor-group" hidden>(.*?)</fieldset>', html, re.S).group(1)
+    assert set(re.findall(r'data-sensor="(\w+)"', group)) <= set(sensors.DEFAULTS)
+    numbers = re.findall(r'name="s_([a-z]+)_([a-z_]+)"', group)
+    assert len(numbers) == 3 and all(field in sensors.DEFAULTS[name] for name, field in numbers)
+    ticks = set(re.findall(r'type="checkbox" name="s_([a-z]+)"', group))
+    assert ticks == set(sensors.REMOVABLE) and set(sensors.OPTIONAL) <= ticks
+    assert re.search(r'type="checkbox" name="s_dvl">', group) and not re.search(r'name="s_dvl" checked', group)      # a DVL is not fitted unless asked for
+    assert 'class="hint if-sensors"' in html and 'class="hint if-no-sensors"' in html
+    old = re.search(r'<p class="hint if-no-sensors">(.*?)</p>', html, re.S).group(1)
+    assert "sensor noise and dropouts are not simulated" in old
+    assert "sensor noise and dropouts are not simulated" not in re.search(r'<p class="hint if-sensors">(.*?)</p>', html, re.S).group(1)
+    assert 'api("/api/sensors")' in js and "if (!sensorDefs) return null;" in js and '!k.startsWith("s_")' in js

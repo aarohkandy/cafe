@@ -353,7 +353,7 @@ function showResult(m) {
   parts.push(el("h3", {}, "Each robot"));
   for (const id of ids) {
     const r = res.drones[id];
-    const legs = (r.legs || []).map(l => l.type === "goto" ? (l.eta_min_p50 != null ? `arrives in ${fmt(l.eta_min_p50, 0)} min` : "doesn't arrive") : `${l.type} within ${fmt(l.err95_m_p50, 0)} m`).join(" → ");
+    const legs = (r.legs || []).map(l => l.type === "goto" ? (l.eta_min_p50 != null ? `arrives in ${fmt(l.eta_min_p50, 0)} min` + (l.nav_err_m_p50 != null ? `, ${fmt(l.nav_err_m_p50, 0)} m from where it thinks it is` : "") : "doesn't arrive") : `${l.type} within ${fmt(l.err95_m_p50, 0)} m`).join(" → ");
     const why = r.reasons?.length ? r.reasons.slice(0, 2).map(x => x.reason).join("; ") : "did its job in every run";
     const card = verdictBlock(r, id, `${pct(r)}. ${why[0].toUpperCase() + why.slice(1)}.`, badgesFor(designFor(id), kindOf(id), r.sources), glyph(glyphFor(id), color(id)));
     card.append(el("dl", {},
@@ -472,7 +472,7 @@ function profileChart(res, ids, color, kindOf) {
 }
 
 // ---------------------------------------------------------------- hangar
-let designTimer = null, shapeDefs = null, shown = null, shownAt = null;      // shown: the robot whose detail is open; shownAt: its status and step in the list when it was drawn
+let designTimer = null, shapeDefs = null, sensorDefs = null, shown = null, shownAt = null;      // shown: the robot whose detail is open; shownAt: its status and step in the list when it was drawn
 const stateOf = id => { const d = designs.find(x => x.id === id); return d ? `${d.status} ${d.step}` : null; };
 async function loadDesigns() {
   designs = await api("/api/designs");
@@ -488,6 +488,8 @@ async function loadDesigns() {
   if (designs.some(d => d.status === "running" || d.status === "queued")) designTimer = setTimeout(() => !$("#view-hangar").hidden && loadDesigns(), 5000);
 }
 const SRC = v => el("span", { class: `tag ${/cfd|bem/.test(String(v)) ? "cfd" : ""}` }, v);
+const SENSOR = { gps: v => `GPS (${v.cep_m} m)`, compass: v => `compass (${v.deg}°)`, depth: () => "depth sensor", baro: () => "barometer", dvl: () => "DVL",
+  acoustic: () => "acoustic modem", radio: () => "radio" };      // what a robot carries, as the server resolved it (the speed estimate is not a device)
 async function showDesign(id) {
   shown = id; shownAt = stateOf(id);
   for (const n of document.querySelectorAll(".design")) n.classList.toggle("on", n.dataset.id === id);
@@ -502,6 +504,7 @@ async function showDesign(id) {
   if (g.net_buoyancy_N != null) fact("net buoyancy", `${fmt(g.net_buoyancy_N, 1)} N`, el("small", {}, Math.abs(g.net_buoyancy_N) < 1 ? " neutral" : g.net_buoyancy_N > 0 ? " floats up" : " sinks"));
   if (hg.cfd) { const q = 0.5 * hg.cfd.rho * hg.cfd.speed ** 2; for (const [dir, x] of Object.entries(hg.cfd.dirs)) { const ax = { x: 0, y: 1, z: 2 }[dir[1]], s = dir[0] === "+" ? 1 : -1; fact(`drag area ${dir}`, `${fmt(-s * (x.force[ax] ?? NaN) / q, 4)} m²`, el("small", {}, gciText(x.gci))); } }
   if (hg.fs) for (const [U, x] of Object.entries(hg.fs.speeds)) fact(`resistance @ ${fmt(+U, 2)} m/s`, `${fmt(x.resistance, 2)} N`, el("small", {}, gciText(x.gci)));
+  if (d.sensors) fact("navigates with", Object.entries(d.sensors).filter(([k]) => SENSOR[k]).map(([k, v]) => SENSOR[k](v)).join(", "));
   if (hg.bem) { const A = hg.bem.added_mass; fact("added mass surge/sway/heave", `${fmt(A[0][0], 1)} / ${fmt(A[1][1], 1)} / ${fmt(A[2][2], 1)} kg`); }
   const cases = f.cases || [];
   const sfClass = sf => sf == null ? "" : sf < 1 ? "bad" : sf < 1.5 ? "warn" : "good";
@@ -566,8 +569,24 @@ const dlg = $("#design-dialog"), form = $("#design-form");
 $("#new-design").onclick = async () => {
   if (!$("#material").options.length) for (const [k, v] of Object.entries({ al6061: "Aluminium 6061-T6", ti6al4v: "Titanium Ti-6Al-4V", ss316: "Stainless 316", cfrp: "Carbon fibre", gfrp: "Glass fibre", abs: "ABS", pla: "PLA", petg: "PETG", hdpe: "HDPE", pmma: "Acrylic", pom: "Acetal (POM)" })) $("#material").append(el("option", { value: k }, v));
   if (!shapeDefs) { shapeDefs = await api("/api/shapes"); $("#shape-select").replaceChildren(...Object.entries(shapeDefs).map(([k, v]) => el("option", { value: k }, `${v.label} (${KIND[v.kind]})`))); }
-  syncForm(); dlg.showModal();
+  await sensorsReady; syncForm(); dlg.showModal();
 };
+// The sensors a robot can carry come from the server, so the form cannot drift from the model; a server without sensor models (an older backend
+// under this page) gives none: the group stays hidden, nothing is sent, and the Autopilot page keeps the sentence that is true of that server.
+const sensorsReady = api("/api/sensors").then(d => { sensorDefs = d; }, () => { sensorDefs = null; }).then(() => document.body.classList.toggle("has-sensors", !!sensorDefs));
+function sensorsOf(fd, kind) {
+  if (!sensorDefs) return null;
+  const fits = sensorDefs.fits[kind] || [], ticked = n => fd.get(`s_${n}`) !== null, s = {};
+  for (const n of fits) {
+    if (sensorDefs.optional.includes(n)) { if (ticked(n)) s[n] = {}; }          // fitted only when asked for (a DVL)
+    else if (sensorDefs.removable.includes(n) && !ticked(n)) s[n] = false;      // carried unless taken off
+  }
+  for (const [n, k] of [["gps", "cep_m"], ["compass", "deg"], ["dr", "speed_ms"]]) {
+    const v = fd.get(`s_${n}_${k}`);
+    if (fits.includes(n) && s[n] !== false && v != null && v !== "") s[n] = { ...s[n], [k]: +v };
+  }
+  return Object.keys(s).length ? s : null;
+}
 function syncForm() {
   const src = form.source.value, shape = form.shape.value, sd = shapeDefs?.[shape];
   document.querySelectorAll(".only-shape").forEach(n => n.hidden = src !== "shape");
@@ -582,15 +601,25 @@ function syncForm() {
   form.mass.required = kind !== "uuv";
   form.mass.placeholder = kind === "uuv" ? "blank = neutrally buoyant" : "";
   form.structure.value = kind === "uav" ? "solid" : "shell";
+  $("#sensor-group").hidden = !sensorDefs;
+  if (sensorDefs) {
+    const fits = sensorDefs.fits[kind] || [], D = sensorDefs.defaults;
+    form.querySelectorAll("[data-sensor]").forEach(n => n.hidden = !fits.includes(n.dataset.sensor));
+    form.s_gps_cep_m.placeholder = D.gps.cep_m; form.s_compass_deg.placeholder = D.compass.deg; form.s_dr_speed_ms.placeholder = D.dr.speed_ms;
+    form.s_gps_cep_m.disabled = !form.s_gps.checked;
+    $("#dvl-reach").textContent = `its speed over the seafloor, within ${D.dvl.max_m} m of it`;
+  }
   if (src === "shape" && sd) $("#shape-dims").replaceChildren(...Object.entries(sd.params).map(([k, p]) =>
     el("label", {}, `${p.label} (m)`, el("input", { name: `dim_${k}`, type: "number", step: "any", value: p.default, min: p.min, max: p.max }))));
 }
-form.addEventListener("change", e => { if (["source", "shape", "kind", "layout"].includes(e.target.name)) syncForm(); });
+form.addEventListener("change", e => { if (["source", "shape", "kind", "layout", "s_gps"].includes(e.target.name)) syncForm(); });
 form.addEventListener("submit", async e => {
   if (e.submitter?.value !== "ok") return;
   e.preventDefault();
   const fd = new FormData(form), spec = {};
-  for (const [k, v] of fd) if (!["mesh", "source", "shape"].includes(k) && !k.startsWith("dim_") && v !== "" && !form.querySelector(`[name="${k}"]`).closest("[hidden]")) spec[k] = v;   // hidden fields don't apply
+  for (const [k, v] of fd) if (!["mesh", "source", "shape"].includes(k) && !k.startsWith("dim_") && !k.startsWith("s_") && v !== "" && !form.querySelector(`[name="${k}"]`).closest("[hidden]")) spec[k] = v;   // hidden fields don't apply
+  const sens = sensorsOf(fd, fd.get("source") === "shape" ? shapeDefs?.[fd.get("shape")]?.kind : fd.get("kind"));
+  if (sens) spec.sensors = sens;
   $("#design-submit").disabled = true; $("#design-error").textContent = "Working…"; $("#design-error").classList.remove("err");
   try {
     let d;
@@ -642,7 +671,7 @@ s = requests.post(f"{API}/live", json={
     "links":  [{"a": "glider", "b": "boat", "max_m": 1000}]}).json()
 sid, state = s["id"], s["state"]
 for _ in range(180):                         # 30 minutes in 10 s steps
-    g = state["drones"]["glider"]
+    g = state["drones"]["glider"]${sensorDefs ? '            # what the glider knows; g["truth"] is where it really is' : ""}
     targets = {"glider": {"lat": 10.02, "lon": -95.0, "z": 100},
                "boat":   {"lat": g["lat"], "lon": g["lon"]}}     # your logic here
     state = requests.post(f"{API}/live/{sid}/step",

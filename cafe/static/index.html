@@ -115,7 +115,7 @@
 
       <section class="card">
         <h2>ArduPilot firmware</h2>
-        <p class="hint">ArduCopter flies quads, ArduRover boats and ArduSub thruster-driven subs. Gliders and finned torpedoes have no ArduPilot firmware, so they keep the built-in autopilot. QGroundControl can watch on TCP 5762 (+10 for each extra robot).</p>
+        <p class="hint">ArduCopter flies quads, ArduRover boats and ArduSub thruster-driven subs. Gliders and finned torpedoes have no ArduPilot firmware, so they keep the built-in autopilot. QGroundControl can watch on TCP 5762 (+10 for each extra robot).<span class="if-sensors"> The firmware flies on the robot's sensors: its GPS carries the same error as the robot's, and a sub with no DVL has no position under water, where ArduSub cannot hold one.</span></p>
         <div class="pick"><label>Mission <select id="emu-mission"></select></label></div>
         <div id="sitl"></div>
         <div id="emu-detail"><p class="empty">Run a mission first: finished missions show up here.</p></div>
@@ -123,7 +123,8 @@
 
       <section class="card">
         <h2>Your own code</h2>
-        <p class="hint">Step the simulation from Python and send each robot a target. Your code reads every robot's true position, heading, speed and battery at each step: sensor noise and dropouts are not simulated.</p>
+        <p class="hint if-sensors">Step the simulation from Python and send each robot a target. Your code reads what each robot would know: where its GPS puts it, or its dead reckoning under water, its compass heading, and the measured range between robots. Where everything really is comes beside it, under <code>truth</code>, to score with. Send <code>"sensors": "perfect"</code> to fly on the truth.</p>
+        <p class="hint if-no-sensors">Step the simulation from Python and send each robot a target. Your code reads every robot's true position, heading, speed and battery at each step: sensor noise and dropouts are not simulated.</p>
         <pre class="code" id="api-snippet"></pre>
       </section>
     </div>
@@ -190,6 +191,22 @@
         <label>Electronics load (W) <input name="hotel_w" type="number" step="any" value="5"></label>
         <label class="k-prop">Prop diameter (m) <input name="prop_d" type="number" step="any" placeholder="0.10"></label>
         <label class="k-glider">Buoyancy engine (± cc) <input name="buoyancy_cc" type="number" step="any" value="400"></label>
+      </div>
+    </fieldset>
+
+    <fieldset class="group" id="sensor-group" hidden>
+      <legend>Sensors</legend>
+      <p class="hint">It flies on what these report, and is scored on where it really is. Leave a number blank for a typical part.</p>
+      <div class="row">
+        <label data-sensor="gps">GPS accuracy (m) <input name="s_gps_cep_m" type="number" step="any" min="0"></label>
+        <label data-sensor="compass">Compass accuracy (°) <input name="s_compass_deg" type="number" step="any" min="0"></label>
+        <label data-sensor="dr">Speed estimate error (m/s) <input name="s_dr_speed_ms" type="number" step="any" min="0"></label>
+      </div>
+      <div class="checks">
+        <label data-sensor="gps"><input type="checkbox" name="s_gps" checked> GPS <small class="k-sub">only at the surface</small></label>
+        <label data-sensor="dvl"><input type="checkbox" name="s_dvl"> DVL <small id="dvl-reach"></small></label>
+        <label data-sensor="acoustic"><input type="checkbox" name="s_acoustic" checked> Acoustic modem <small>range to other robots under water</small></label>
+        <label data-sensor="radio"><input type="checkbox" name="s_radio" checked> Radio <small>shares its position above water</small></label>
       </div>
     </fieldset>
 

@@ -266,12 +266,26 @@ def _not_sample(d, what):
         raise HTTPException(400, f"{d.name} is an example design; it can't be {what}. Make your own design instead")
 
 
+@app.get("/api/sensors")
+def sensor_defaults():
+    """What the Add-a-robot form offers (`cafe.sensors`): each sensor's default numbers, which kinds of robot carry it, which are fitted only when
+    asked for and which can be left off."""
+    from cafe import sensors
+    return dict(defaults=sensors.DEFAULTS, fits=sensors.FITS, optional=sensors.OPTIONAL, removable=sensors.REMOVABLE)
+
+
 @app.get("/api/designs/{did}")
 def get_design(did: str):
+    from cafe import sensors
     d = _design_dir(did)
     log = (d / "log.txt").read_text().splitlines()[-40:] if (d / "log.txt").exists() else []
     res = _read(d / "result.json", {})
-    return _design_summary(d) | dict(spec=_read(d / "spec.json"), result=res, log=log)
+    spec = _read(d / "spec.json")
+    try:        # what it navigates with: the defaults of its kind with the spec's own entries (None for a spec that cannot be read)
+        carried = sensors.resolve(spec["kind"], sensors.clean(spec.get("sensors"), spec["kind"]))
+    except (KeyError, TypeError, ValueError):
+        carried = None
+    return _design_summary(d) | dict(spec=spec, sensors=carried, result=res, log=log)
 
 
 @app.delete("/api/designs/{did}")
