@@ -308,7 +308,7 @@ class Hop:
                     r = np.sqrt(np.maximum(r * r - (a.sense.p[:, 2] - b.sense.p[:, 2]) ** 2, 0.0))
                 self.r0[go], self.t0[go], self.t1[go] = r[go], t, (t + 2.0 * r3 / C_SOUND)[go]
                 self.next_ac[go] = np.maximum(t + 1.0, self.t1)[go]
-                self.lost[go] = (self.rng.random(self.B) < self.loss)[go]
+                self.lost[go] = ((self.rng.random(self.B) < self.loss) & (self.on > 0))[go]      # the nominal run loses none, like its other errors
                 for x in (a, b):
                     for kept, new in zip(self.cargo[x.id], self._own(x), strict=True):
                         kept[go] = new[go]

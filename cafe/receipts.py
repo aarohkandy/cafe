@@ -636,6 +636,127 @@ def _t0():
     return tepex if not cat or any(t.isoformat() == tepex for t in cat) else next(iter(cat)).isoformat()
 
 
+def sensor_receipts() -> None:
+    """The sensor models (`cafe.sensors`) against the figures of the sheets they come from, run as Monte Carlo samples on states made by hand, with fixed seeds,
+    and two exact cases. It needs no weather data, no CFD result and no mission. Sample 0 of a batch is the nominal run, which carries no random error, so each
+    statistic is over the other `N`; every tolerance is at least 5 standard errors of its statistic at that `N` (the source of each row says how many)."""
+    import copy
+    from types import SimpleNamespace as NS
+    from cafe import sensors, shapes
+    G, N, tol = "Sensors", 40000, 0.02
+    q = geom.SAMPLES["quad"]
+    quad = vehicle.build("uav", q["make"](), q["spec"])
+    m, _, hints = shapes.build("glider", shapes.defaults("glider"))
+    sub = vehicle.build("uuv", m, dict(name="g", mass=geom.RHO_SEA * m.volume, power_w=30, battery_wh=500, hotel_w=0.6, buoyancy_cc=400, **hints))
+
+    def fit(v: Any, **over: Any) -> Any:
+        """`v` carrying the sensors a design's `sensors=over` gives it (every other sensor at its default)."""
+        w = copy.copy(v)
+        w.sensors = sensors.resolve(v.kind, sensors.clean(over, v.kind))
+        return w
+
+    def suite(v: Any, B: int, seed: int, p: tuple[float, float, float] = (0.0, 0.0, 0.0), yaw: float = 0.0,
+              vel: tuple[float, float, float] = (0.0, 0.0, 0.0)) -> tuple[Any, Any]:
+        """(the true state of B samples of `v`, at `p` (N, E, D) with heading `yaw` and body velocity `vel`; its `sensors.Suite` with its own generator)."""
+        st = dyn.State(B, len(v.actuators), p=p, q=dyn.euler_to_quat(0.0, 0.0, yaw))
+        st.v[:] = vel
+        return st, sensors.Suite(v, st, np.random.default_rng(seed))
+
+    # 1-3. GPS and compass of a quad at rest with heading 1 rad: the first reading is the stationary error
+    st, su = suite(fit(quad), N + 1, 1, yaw=1.0)
+    e = su.bel.p[1:, :2] - st.p[1:, :2]
+    receipt(G, f"GPS horizontal error: median of {N} fixes", np.median(np.hypot(e[:, 0], e[:, 1])), 2.5, tol, "m",
+            "u-blox NEO-M8N data sheet (UBX-15031086), Table 1: horizontal position 2.5 m, footnote 'CEP, 50%, 24 hours static'; the model draws a circular "
+            "normal error with sigma = CEP / 1.1774 = 2.12 m per axis (derived). Standard error of a median at N=40000: 0.36 %; tolerance 2 % is 5.5 of them")
+    receipt(G, f"GPS velocity error per axis: RMS of {2 * N} draws (north and east)", np.sqrt(np.mean(su.vh[1:] ** 2)), 0.05, tol, "m/s",
+            "u-blox NEO-M8N data sheet, Table 1: velocity 0.05 m/s, footnote '50% at 30 m/s'. The sheet states it as a 50 % figure at 30 m/s and the "
+            "model uses it as one sigma per axis: that reading is ours. Standard error at 80000 draws: 0.25 %; tolerance 2 % is 8 of them")
+    h = np.degrees((su.yaw[1:] - 1.0 + np.pi) % (2 * np.pi) - np.pi)
+    receipt(G, f"Compass heading error: RMS of {N} draws", np.sqrt(np.mean(h ** 2)), 2.0, tol, "deg",
+            "VectorNav VN-100 product brief (12-0024-R3), p.2: heading (magnetic) 2.0 deg RMS, with a valid hard/soft-iron calibration. "
+            "Standard error of an RMS at N=40000: 0.35 %; tolerance 2 % is 5.7 of them")
+
+    # 4. depth: the sheet's bound by pressure range, taken at 30, 100 and 250 m
+    for z, band in ((30.0, 0.5), (100.0, 1.0), (250.0, 2.0)):
+        st, su = suite(fit(sub), N + 1, 4, p=(0.0, 0.0, z))
+        bracket(G, f"Depth error at {z:g} m: largest of {N} draws, inside the sheet's +-{band:g} m", np.abs(su.bel.p[1:, 2] - z).max(), 0.99 * band,
+                band + 5 * 0.002, "m",
+                "TE MS5837-30BA data sheet, p.3: accuracy +-50 mbar (0 to 6 bar), +-100 mbar (0 to 20 bar), +-200 mbar (0 to 30 bar), 0 to 45 C; 50 mbar of "
+                "sea water is about 0.5 m (derived). The band is the sheet's bound and the model draws the error uniformly over it, plus the sheet's 0.2 mbar "
+                "RMS resolution (2 mm): the upper bound allows 5 of them. 40000 draws of a uniform reach 99.99 % of the band, so the lower bound is 99 % of it")
+
+    # 5. barometer of a quad at 20 m
+    st, su = suite(fit(quad), N + 1, 5, p=(0.0, 0.0, -20.0))
+    receipt(G, f"Barometer altitude noise: RMS of {N} draws", np.sqrt(np.mean((su.bel.p[1:, 2] + 20.0) ** 2)), 0.10, tol, "m",
+            "TE MS5611-01BA03 data sheet (06/2017): RMS resolution 0.012 mbar at OSR 4096, which the sheet gives as an 'altitude resolution of 10 cm'. "
+            "Standard error of an RMS at N=40000: 0.35 %; tolerance 2 % is 5.7 of them")
+
+    # 6. DVL: a sub 20 m over a seafloor 40 m down (bottom lock, no fix) moves 1 km due north at 1 m/s; the compass is exact, so the error is the scale
+    B = N + 1
+    st, su = suite(fit(sub, dvl={}, compass=dict(deg=0)), B, 6, p=(0.0, 0.0, 20.0))
+    p0 = su.bel.p[:, 0].copy()
+    for _ in range(100):
+        st.t += 10.0
+        st.p[:, 0] += 10.0
+        su.update(st, np.zeros((B, 3)), 10.0, floor=40.0)
+    along = (su.bel.p[1:, 0] - p0[1:]) - st.p[1:, 0]
+    receipt(G, f"DVL bottom track: spread of the along-track error after 1 km, over {N} runs", 100.0 * np.std(along) / st.p[1, 0], 1.01, tol, "% of distance",
+            "Water Linked DVL A50 data sheet (WL-21035-4 v5), p.2: 'Long term accuracy +-1.01 % (Standard version)'. Read here as one sigma of a scale error "
+            "drawn once per run: that reading is ours. Standard error of a spread at N=40000: 0.35 %; tolerance 2 % is 5.7 of them")
+
+    # 7. dead-reckoned speed of a sub at 0.5 m/s, heading north, compass exact, no current
+    st, su = suite(fit(sub, compass=dict(deg=0)), N + 1, 7, p=(0.0, 0.0, 20.0), vel=(0.5, 0.0, 0.0))
+    receipt(G, f"Dead-reckoned speed: spread of the horizontal speed error over {N} runs", np.std(np.hypot(su.vh[1:, 0], su.vh[1:, 1]) - 0.5), 0.03, tol,
+            "m/s", "Merckelbach, Smeed and Griffiths 2010 (JTECH 27, p.555): in the Slocum's dead-reckoning algorithm 'the bias in horizontal "
+            "velocity is about 0.03 m/s'. The model draws each run's bias from a normal with that sigma (our reading) and assumes it for propeller subs too. "
+            "Standard error of a spread at N=40000: 0.35 %; tolerance 2 % is 5.7 of them")
+
+    # 8. acoustic range between two subs at rest 1 km apart and 30 m down: the ping sent at t=0 lands after the two-way travel time (1.33 s)
+    ends = []
+    for i, x in enumerate((0.0, 1000.0)):
+        st, su = suite(fit(sub), B, 8 + i, p=(x, 0.0, 30.0))
+        ends.append(NS(id="ab"[i], st=st, sense=su))
+    hop = sensors.Hop(ends[0], ends[1], np.random.default_rng(10))
+    hop.step(0.0)
+    hop.step(3.0)
+    receipt(G, f"Acoustic range at 1 km: spread of the range error over {N} pings", np.std(hop.range[1:] - 1000.0), np.hypot(1000.0 * 0.5 / 1500.0, 0.1), tol,
+            "m",
+            "Sea-Bird Application Note 06, p.1: 'A CTD can predict absolute SV to something better than 0.5 meters/second' (sound-speed error 0.5 m/s of a "
+            "nominal 1500 m/s: the 1500 m/s is a nominal value assumed here, not a quoted one), combined with Blueprint SeaTrac X150 data sheet "
+            "(DA-140-P00233-07), p.4: range resolution '+-0.1m (dependant on provided VOS accuracy)'. Reference: hypot(1000 x 0.5 / 1500, 0.1). "
+            "Standard error of a spread at N=40000: 0.35 %; tolerance 2 % is 5.7 of them")
+
+    # 9. exact: a sub dead-reckons for 1 h through water that moves at c = (0.15, -0.2) m/s, every random error at zero, never surfacing
+    zero = dict(gps=dict(cep_m=0, vel_ms=0), compass=dict(deg=0), depth=dict(m=0), dr=dict(speed_ms=0), acoustic=dict(m=0, c_ms=0))
+    c, w, dt_, B = np.array([0.15, -0.2]), np.array([0.4, 0.1]), 5.0, 4
+    st, su = suite(fit(sub, **zero), B, 11, p=(0.0, 0.0, 20.0))
+    for _ in range(720):
+        st.t += dt_
+        st.p[:, :2] += (w + c) * dt_
+        st.v[:, :2] = w + c
+        su.update(st, np.tile([*c, 0.0], (B, 1)), dt_)
+    receipt(G, "Dead reckoning in a 0.25 m/s current for 1 h, every random error zero: estimate off by current x time (900 m, the current's direction); "
+               "largest departure from that over 4 samples", np.abs((st.p[:, :2] - su.bel.p[:, :2]) - c * 3600.0).max(), 0.0, 1e-6, "m",
+            "exact: the sub knows its velocity through the water and not the water's, so each step it misses the current by c dt; floating-point rounding only",
+            rel=False)
+
+    # 10. exact: a quad with a GPS and every error at zero flies a random motion (velocity, roll, pitch and yaw drawn anew at every 0.05 s step) for 2 min
+    rng = np.random.default_rng(12)
+    B, dt_ = 8, 0.05
+    st, su = suite(fit(quad, gps=dict(cep_m=0, vel_ms=0), compass=dict(deg=0), baro=dict(m=0)), B, 13, p=(0.0, 0.0, -20.0))
+    vn, worst = np.zeros((B, 3)), 0.0
+    for _ in range(2400):
+        vn = 0.98 * vn + rng.normal(0.0, 0.3, (B, 3))
+        st.t += dt_
+        st.p += vn * dt_
+        st.q[:] = dyn.euler_to_quat(rng.uniform(-0.5, 0.5, B), rng.uniform(-0.5, 0.5, B), rng.uniform(-np.pi, np.pi, B))
+        st.v[:] = dyn.bmtv(dyn.quat_to_R(st.q), vn)
+        su.update(st, np.zeros((B, 3)), dt_)
+        worst = max(worst, np.abs(su.bel.p - st.p).max())
+    receipt(G, "With every error zero and a GPS, estimate minus truth through a random 2 min flight: largest position departure over 8 samples", worst, 0.0,
+            1e-9, "m", "exact: the fix is the truth of 0.12 s ago, carried forward by the displacement dead-reckoned since", rel=False)
+
+
 def crosscheck_receipts(results: Any) -> None:
     """Same mission, two independent autopilots on the same physics: ours (fast mode) and ArduPilot SITL.
     Reads the pair recorded in runs/crosscheck.json (SITL runs take minutes, so they aren't rerun here). Like the CFD results, it counts only when it
@@ -688,6 +809,7 @@ def main(argv: list[str]) -> int:
     bem_receipts()
     fea_receipts()
     fleet_receipts()
+    sensor_receipts()
     cfd_receipts(results)
     crosscheck_receipts(results)
     if results.is_dir():                                            # the default /work/runs is not there on a bare machine; a named one was checked above

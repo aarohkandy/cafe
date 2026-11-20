@@ -13,7 +13,7 @@ JSON state out — libraries/SITL/examples/JSON/readme.md) can take a drone's pl
 import datetime as dt, json, os, pathlib, select, socket, struct, subprocess, sys, threading, time, traceback
 import numpy as np
 
-from cafe import atomic, dyn, env as envm, ctrl
+from cafe import atomic, dyn, env as envm, ctrl, sensors as sensorsm
 from cafe.pm.jsonio import load_json
 from cafe.mission import Frame, z_to_down, _float_depth
 from cafe.vehicle import G, prop_perf
@@ -26,10 +26,23 @@ GUIDED = {"uav": 4, "usv": 15, "uuv": 4}
 SPEEDUP = 2
 
 
-def firmware_params(veh, cruise):
-    """Tell the autopilot what it is flying, from the hangar's model (what a builder would tune)."""
+def firmware_params(veh, cruise, sensors=False):
+    """Tell the autopilot what it is flying, from the hangar's model (what a builder would tune). With `sensors`, also what SITL's own sensor layer
+    can be told of the robot's sensors (names and meanings read in libraries/SITL at Copter-4.7.1): the GPS rate, lag and velocity error, and the
+    noise of the barometer (which is the depth sensor of a sub). SITL draws those errors uniformly within +- the parameter, so each is sqrt(3) times
+    the RMS of `cafe.sensors`. Its IMU has a noise floor of its own (+-0.04 deg/s, +-0.01 m/s2) that already matches a Pixhawk-class IMU, its compass
+    stays ideal, and its GPS has no horizontal error at all: that one comes with the position (`Sim.offset`)."""
     k = veh.kind
     p = {"SIM_RATE_HZ": 400, "ARMING_CHECK": 0, "BATT_MONITOR": 4}
+    s = (getattr(veh, "sensors", None) or {}) if sensors else {}
+    if "gps" in s:
+        g = s["gps"]
+        p.update(SIM_GPS1_HZ=int(round(g["hz"])), SIM_GPS1_LAG_MS=int(round(g["lag_s"] * 1000)),
+                 SIM_GPS1_VERR_X=round(g["vel_ms"] * 3 ** 0.5, 4), SIM_GPS1_VERR_Y=round(g["vel_ms"] * 3 ** 0.5, 4))
+    if "baro" in s:
+        p["SIM_BARO_RND"] = round(s["baro"]["m"] * 3 ** 0.5, 4)
+    if "depth" in s:
+        p["SIM_BARO_RND"] = round(sensorsm.DEPTH_NOISE_M * 3 ** 0.5, 5)
     if k == "uav":
         a = veh.actuators[0]
         hover = veh.mass * G / (4 * a.tmax)                 # thrust fraction at hover (ArduPilot's units)
@@ -95,7 +108,7 @@ def free_instance(taken: set[int]) -> int:
 class Sim:
     """One drone's physics, answering one SITL instance."""
 
-    def __init__(self, i, spec, veh, frame, E, t_offset):
+    def __init__(self, i, spec, veh, frame, E, t_offset, rng=None):
         self.i, self.id, self.veh, self.kind = i, spec["id"], veh, veh.kind     # i = SITL instance number
         self.dyn = dyn.Dynamics(veh, 1)
         n, e = frame.to_ne(spec["start"][0], spec["start"][1])
@@ -116,6 +129,9 @@ class Sim:
         self.sock.bind(("0.0.0.0", 9002 + 10 * i))
         self.track, self.next_rec, self.last_fc = [], 0.0, -1
         self.lock = threading.Lock()
+        # sensors on (a generator is given): the robot's own navigation estimate, kept beside the physics, and the position its firmware last reported
+        self.sense = sensorsm.Suite(veh, self.st, rng) if rng is not None else None
+        self.reported = None
 
     def _sample(self):
         lat, lon = self.frame.to_ll(self.st.p[:, 0], self.st.p[:, 1])
@@ -153,6 +169,10 @@ class Sim:
                     st.alive[:] = True
                 elif st.p[0, 2] < self.home[2] - 1:
                     self.deck = False                       # airborne: the sea is the only floor now
+            if self.sense:
+                near_top = k == "uuv" and st.p[0, 2] < 3.0
+                eta = self.waves.eta(st.p[:, None, 0], st.p[:, None, 1], st.t)[:, 0] if near_top else 0.0
+                self.sense.update(st, flow, dt_s, e.get("floor"), eta)
         if st.t >= self.next_rec:
             self.record()
             self.next_rec += 1.0
@@ -168,12 +188,27 @@ class Sim:
                                wind=np.round(self.env["wind_ne"][0], 2).tolist(),
                                current=np.round(self.env["current_ne"][0], 3).tolist()))
 
+    def offset(self):
+        """What the position sent to the firmware is off by (N, E, D): the error of the robot's own position estimate (`cafe.sensors`). SITL derives
+        its GPS from the position it is sent and adds no horizontal error of its own, so the error goes in here; the IMU, the attitude and the
+        velocity stay true. Down only for a sub (its depth sensor's error): a quad's height error is SITL's own barometer noise."""
+        if self.sense is None:
+            return np.zeros(3)
+        o = self.sense.p[0] - self.st.p[0]
+        if self.kind != "uuv":
+            o[2] = 0.0
+        return o
+
+    def has_position(self):
+        """Has the robot a position source now? A sub under water has one only with a DVL locked on the seafloor (`cafe.sensors`)."""
+        return self.sense is None or self.kind != "uuv" or bool(self.sense.gps_ok[0] or self.sense.lock[0])
+
     def reply(self):
         st = self.st
         R = dyn.quat_to_R(st.q)[0]
         soc = max(0.0, 1 - st.energy_wh[0] / self.veh.battery_wh)
         volt = self.veh.cells * (3.5 + 0.7 * soc)
-        rel = st.p[0] - [self.home[0], self.home[1], 0.0] if self.kind == "uuv" else st.p[0] - self.home
+        rel = (st.p[0] - [self.home[0], self.home[1], 0.0] if self.kind == "uuv" else st.p[0] - self.home) + self.offset()
         # field order matters to SITL's parser: "velocity" must come before anything containing it
         return (json.dumps(dict(timestamp=st.t, imu=dict(gyro=st.w[0].tolist(), accel_body=st.accel_body[0].tolist()),
                                 position=rel.tolist(), quaternion=st.q[0].tolist(), velocity=(R @ st.v[0]).tolist(),
@@ -207,6 +242,8 @@ class Runner(threading.Thread):
         self.i, self.spec, self.sim, self.sims, self.frame, self.log, self.max_s = i, spec, sim, sims, frame, log, max_s
         self.legs_done, self.status, self.messages = [], "starting", []
         self.armed, self.mode = False, None
+        self.gps_on, self.miss = True, {}        # SITL's GPS as last set; goto legs that ended over the tolerance from where the firmware took it to be
+        self.blind_at = None                     # when the robot first had no position source (a sub under water with no DVL lock)
 
     def run(self):
         from pymavlink import mavutil
@@ -235,11 +272,22 @@ class Runner(threading.Thread):
                 self.status = f"leg {li + 1}: {leg['type']}"
                 tol = leg.get("tol_m", 3 if k == "uav" else 10)
                 t0 = self.sim.st.t
+                dims = slice(2 if k == "usv" else 3)
                 while self.sim.st.t < self.max_s:
-                    tgt, done_by_time = self._goal(leg)
+                    self._gps(self.sim.has_position())
+                    tgt, true_tgt, done_by_time = self._goal(leg)
                     self._send(tgt)
-                    err = np.linalg.norm((self.sim.st.p[0] - tgt)[:2 if k == "usv" else 3])
-                    if leg["type"] == "goto" and err < tol:
+                    err = np.linalg.norm((self.sim.st.p[0] - true_tgt)[dims])      # scored on the truth
+                    seen = np.linalg.norm((self._where() - tgt)[dims])             # the script acts on what the firmware reports
+                    if self.mode != GUIDED[k]:
+                        said = "; ".join(x["text"] for x in self.messages[-3:]) or "nothing"
+                        raise RuntimeError(f"the autopilot left GUIDED (it said: {said})")
+                    if leg["type"] == "goto" and seen < tol:
+                        # it ends the leg where its firmware takes the point to be: lost if the drone is then over the tolerance from where the
+                        # firmware takes IT to be (not from the point: a leg ends at the edge of that circle, as in cafe.mission)
+                        off = float(np.linalg.norm((self.sim.st.p[0] - self._where())[dims]))
+                        if off > tol:
+                            self.miss[li] = off
                         break
                     if done_by_time and self.sim.st.t - t0 >= leg["minutes"] * 60:
                         break
@@ -251,27 +299,51 @@ class Runner(threading.Thread):
                 else:
                     raise RuntimeError(f"ran out of time on leg {li + 1}")
                 self.legs_done.append(dict(leg=li, t_min=(self.sim.st.t - t_leg0) / 60))
+                if leg["type"] == "goto" and self.sim.sense is not None:
+                    self.legs_done[-1].update(miss_m=float(err), nav_err_m=off)
             self.status = "done"
         except Exception as e:
-            self.status = f"failed: {e}"
-            self.log(f"{self.spec['id']}: {e}")
+            why = str(e)
+            if self.blind_at is not None:        # whatever the firmware then did, this is why
+                why += (f"; from {self.blind_at:.0f} s the sub had no position source (under water, no DVL locked on the seafloor), and "
+                        "ArduSub's position modes need one")
+            self.status = f"failed: {why}"
+            self.log(f"{self.spec['id']}: {why}")
         finally:
             self.messages = getattr(self, "messages", [])
 
     def _goal(self, leg):   # (not "_target": threading.Thread owns that name)
+        """(where the firmware is sent, where the drone should truly be, does the leg end by time). The first two differ with sensors on: a hold is
+        held where the firmware reports itself, and a follower is sent to where its leader's firmware reports itself, read directly (the radio or
+        acoustic link between the two is not in the emulator)."""
         if leg["type"] == "goto":
             if leg["to"] == "start":
-                return self.sim.home.copy(), False
+                return self.sim.home.copy(), self.sim.home.copy(), False
             n, e = self.frame.to_ne(leg["to"][0], leg["to"][1])
-            return np.array([n, e, z_to_down(self.sim.kind, leg["to"][2] if len(leg["to"]) > 2 else 0)]), False
+            p = np.array([n, e, z_to_down(self.sim.kind, leg["to"][2] if len(leg["to"]) > 2 else 0)])
+            return p, p, False
         if leg["type"] == "hold":
             if not hasattr(self, "_hold") or self._hold_leg is not leg:
-                self._hold, self._hold_leg = self.sim.st.p[0].copy(), leg
-            return self._hold, True
+                self._hold, self._hold_leg = self._where().copy(), leg
+            return self._hold, self._hold, True
         lead = self.sims[leg["target"]]
         off = np.array(leg.get("offset", [0, 0, 0]), float)
-        p = lead.st.p[0] + [off[0], off[1], -off[2]]
-        return p, True
+        seen = lead.reported if lead.sense is not None and lead.reported is not None else lead.st.p[0]
+        return seen + [off[0], off[1], -off[2]], lead.st.p[0] + [off[0], off[1], -off[2]], True
+
+    def _where(self):
+        """Where the mission script takes the drone to be (N, E, D): what its firmware reports with sensors on, the truth otherwise."""
+        return self.sim.reported if self.sim.sense is not None and self.sim.reported is not None else self.sim.st.p[0]
+
+    def _gps(self, on):
+        """SITL's GPS follows the robot's sensors: off while a sub has no position source, on again when it has one."""
+        if on != self.gps_on:
+            self.m.param_set_send("SIM_GPS1_ENABLE", 1 if on else 0)
+            self.gps_on = on
+            if not on and self.blind_at is None:
+                self.blind_at = float(self.sim.st.t)
+            self.log(f"{self.spec['id']}: " + ("a position source again" if on else "no position source (under water, no DVL lock): GPS off") +
+                     f" at {self.sim.st.t:.0f} s")
 
     def _send(self, p):
         lat, lon = self.frame.to_ll(np.array([p[0]]), np.array([p[1]]))
@@ -305,6 +377,11 @@ class Runner(threading.Thread):
                 self.armed = bool(msg.base_mode & 128); self.mode = msg.custom_mode
             elif ty == "STATUSTEXT":
                 self.messages.append(dict(t=round(self.sim.st.t, 1), text=msg.text))
+            elif ty == "GLOBAL_POSITION_INT" and msg.get_srcSystem() == self.m.target_system:
+                n, e = self.frame.to_ne(msg.lat / 1e7, msg.lon / 1e7)
+                up = msg.relative_alt / 1000.0        # m above home (a sub: its home is the surface, so below it is negative)
+                k = self.sim.kind
+                self.sim.reported = np.array([float(n), float(e), self.sim.home[2] - up if k == "uav" else -up if k == "uuv" else self.sim.st.p[0, 2]])
             elif ty == "COMMAND_ACK" and msg.result not in (0, 5):    # 0 accepted, 5 in progress
                 self.messages.append(dict(t=round(self.sim.st.t, 1), text=f"command {msg.command} refused ({msg.result})"))
 
@@ -319,6 +396,9 @@ def run(d):
     drones = spec["drones"]
     t0 = dt.datetime.fromisoformat(spec["t0"])
     max_s = spec.get("max_hours", 1) * 3600
+    # "on": the firmware flies on what the robot's sensors would give it (cafe.sensors). The API writes "on" into what it queues; a bare file is "perfect"
+    sense_on, seed = spec.get("sensors", "perfect") == "on", spec.get("seed", 0)
+    seed = seed if isinstance(seed, int) and not isinstance(seed, bool) and seed >= 0 else 0
     frame = Frame(drones[0]["start"][0], drones[0]["start"][1])
     lats = [x["start"][0] for x in drones] + [l["to"][0] for x in drones for l in x["legs"] if l["type"] == "goto" and l["to"] != "start"]
     lons = [x["start"][1] for x in drones] + [l["to"][1] for x in drones for l in x["legs"] if l["type"] == "goto" and l["to"] != "start"]
@@ -332,7 +412,7 @@ def run(d):
                 raise ValueError(f"{x['id']}: ArduSub flies thruster-only frames; this sub steers with fins, "
                                  "so it can only be checked in fast mode")
             inst = free_instance({s.i for s in sims.values()})
-            sim = Sim(inst, x, veh, frame, E, 0.0)
+            sim = Sim(inst, x, veh, frame, E, 0.0, np.random.default_rng([seed, 7919, len(sims)]) if sense_on else None)
             sim.errors = {}
             sims[x["id"]] = sim
             if not x.get("external"):
@@ -340,7 +420,7 @@ def run(d):
                 i = inst
                 work = d / f"sitl{i}"; work.mkdir(exist_ok=True)
                 pf = work / "cafe.parm"
-                pf.write_text("".join(f"{k} {v}\n" for k, v in firmware_params(veh, ctrl.cruise_speed(veh)).items()))
+                pf.write_text("".join(f"{k} {v}\n" for k, v in firmware_params(veh, ctrl.cruise_speed(veh), sense_on).items()))
                 defaults = ",".join([str(SITL_DIR / p) for p in parms] + [str(pf)])
                 lat, lon = frame.to_ll(np.array([sim.home[0]]), np.array([sim.home[1]]))
                 alt = -sim.home[2] if veh.kind == "uav" else 0.0
@@ -377,14 +457,18 @@ def run(d):
                    live={k: s.track[-1] for k, s in sims.items() if s.track})
             time.sleep(1)
         stop.set()
-        res = dict(mode="emulator", firmware={x["id"]: FIRMWARE[sims[x["id"]].kind][0] for x in drones}, drones={})
+        res = dict(mode="emulator", sensors="on" if sense_on else "perfect", firmware={x["id"]: FIRMWARE[sims[x["id"]].kind][0] for x in drones},
+                   drones={})
         for r in runners:
             s = r.sim
             ok = r.status == "done"
             left = 1 - s.st.energy_wh[0] / s.veh.battery_wh
             errs = {li: float(np.percentile(v, 95)) for li, v in s.errors.items() if v}
             bad_hold = [li for li, e in errs.items() if e > r.spec["legs"][li].get("tol_m", 3 if s.kind == "uav" else 10)]
-            reason = r.status if not ok else (f"hold/follow error over tolerance on leg {bad_hold[0] + 1}" if bad_hold
+            lost = sorted(r.miss)
+            reason = r.status if not ok else (f"goto ended {r.miss[lost[0]]:.0f} m from where its firmware took it to be on leg {lost[0] + 1} "
+                                              "(navigation error)" if lost
+                                              else f"hold/follow error over tolerance on leg {bad_hold[0] + 1}" if bad_hold
                                               else "under the battery reserve" if left < spec.get("reserve", 0.15) else "")
             res["drones"][r.spec["id"]] = dict(
                 verdict="GO" if not reason else "NO-GO", p_success=1.0 if not reason else 0.0,
@@ -398,6 +482,12 @@ def run(d):
     finally:
         for p in procs:
             p.terminate()
+        for p in procs:              # SITL can sit through a TERM (seen under proot on orca): a firmware left running keeps its ports and its job
+            try:
+                p.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
 
 
 if __name__ == "__main__":

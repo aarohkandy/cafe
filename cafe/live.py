@@ -43,8 +43,8 @@ def create(body, load_vehicle):
     # sensors are on unless the session asks for "perfect": your code is then tested on what the robots would know, not on the truth
     mission = dict(t0=body["t0"], max_hours=max(0.5, min(float(hours), avail - 2)), samples=1, seed=body.get("seed", 0), links=body.get("links", []),
                    sensors=body.get("sensors", "on"),
-                   drones=[dict(id=x["id"], vehicle=load_vehicle(x["design"]), start=x["start"],
-                                legs=[{"type": "external"}]) for x in body["drones"]])
+                   drones=[dict(id=x["id"], vehicle=load_vehicle(x["design"]), start=x["start"], legs=[{"type": "external"}],
+                                **{k: x[k] for k in ("surface_min",) if x.get(k) is not None}) for x in body["drones"]])
     w = World(mission, B=1)
     sid = uuid.uuid4().hex          # the id is the only key to the session: keep it unguessable
     with LOCK:

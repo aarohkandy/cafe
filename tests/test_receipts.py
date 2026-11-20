@@ -1022,7 +1022,7 @@ def test_r13_m14_the_stamp_command_reports_a_read_only_directory_and_keeps_a_sym
 # ---- review round 14, M-3: the command line of `python -m cafe.receipts`
 
 GROUPS = ("geometry_receipts", "env_receipts", "weather_receipts", "dynamics_receipts", "hull_lift_algebra_receipts", "ocean_receipts", "bem_receipts",
-          "fea_receipts", "fleet_receipts")
+          "fea_receipts", "fleet_receipts", "sensor_receipts")
 
 
 def no_receipts(monkeypatch):
@@ -1114,3 +1114,11 @@ def test_r15_an_empty_argument_is_a_usage_error_not_the_current_directory(argv, 
     assert e.value.code not in (0, None) and ran == [] and list(tmp_path.iterdir()) == []
     if argv[0] == "":
         assert e.value.code == 2 and "usage: python -m cafe.receipts" in capsys.readouterr().err
+
+
+def test_the_sensor_receipts_run_without_weather_or_cfd_and_every_one_passes():
+    """The sensor models against their sheets (Monte Carlo, fixed seeds) and two exact cases: ten claims, the depth one at three depths."""
+    R.sensor_receipts()
+    assert {d["group"] for d in R.OUT} == {"Sensors"} and len(R.OUT) == 12
+    assert [d["claim"] for d in R.OUT if not d["ok"]] == [] and all(d["source"] for d in R.OUT)
+    assert sum(d["kind"] == "bracket" for d in R.OUT if "kind" in d) == 3

@@ -134,8 +134,8 @@ class Drone:
         self.track = []
         # sensors on (World sets these): the drone's sensors.Suite, and per drone it follows the sensors.Hop that carries that drone's reports
         self.sense, self.peer = None, {}
-        # goto legs: the true distance from the point when the drone took itself to have arrived, and the distance it believed
-        self.miss, self.miss_bel = np.full((len(self.legs), B), np.nan), np.full((len(self.legs), B), np.nan)
+        # goto legs, at the moment the drone took itself to have arrived: its true distance from the point, and from where it took itself to be
+        self.miss, self.nav_err = np.full((len(self.legs), B), np.nan), np.full((len(self.legs), B), np.nan)
         # a glider comes up for a GPS fix this long after its last one (sensors on). 180 min is an assumption: the lab's own interval belongs here
         self.surface_s = 60.0 * float(spec.get("surface_min", 180.0)) if self.glider else 0.0
         fmin = ctrl.fin_min_speed(v)
@@ -552,11 +552,11 @@ def _advance_legs(d, dist, B, by_id):
         if fin.any():
             d.arrive[i, fin] = t
             if l["type"] == "goto":
-                P = d.sense.p if d.sense else d.st.p        # it holds where it takes itself to have arrived; how far that is from the point is scored true
+                P = d.sense.p if d.sense else d.st.p        # it holds where it takes itself to have arrived
                 d.hold_at[fin] = P[fin]
                 flat = d.veh.kind == "usv" or d.glider      # the same distance `velocity_cmd` steers on
-                for kept, pos in ((d.miss, d.st.p), (d.miss_bel, P)):
-                    off = (pos - l["_p"])[fin]
+                for kept, ref in ((d.miss, l["_p"]), (d.nav_err, P)):
+                    off = (d.st.p - ref)[fin]
                     kept[i, fin] = np.linalg.norm(off[:, :2] if flat else off, axis=1)
             d.leg[fin] += 1; d.leg_t0[fin] = t
     if abs(t - round(t)) < d.dt / 2:      # hold/follow errors at ~1 Hz, after 30 s settle
@@ -635,8 +635,8 @@ def _advice(d, why, cap, reserve, mission):
                    ("; the current is stronger than it can swim against: change the route, the hour, or use a faster vehicle" if cur >= top
                     else "; allow more time or a faster vehicle"))
     if has("navigation error"):
-        off = max(float(np.nanpercentile(m[mc], 90)) for m in d.miss if not np.isnan(m[mc]).all())
-        out.append(f"navigation: it took itself to have arrived while up to {off:.0f} m from a goto point (9 runs in 10 are closer); a tolerance of "
+        off = max(float(np.nanpercentile(m[mc], 90)) for m in d.nav_err if not np.isnan(m[mc]).all())
+        out.append(f"navigation: at a goto point it was up to {off:.0f} m from where it took itself to be (9 runs in 10 are closer); a tolerance of "
                    f"at least {off:.0f} m would pass, or a better position there: a more accurate GPS, a DVL within reach of the seafloor, or a "
                    "surfacing for a fix before the point")
     return out
@@ -660,11 +660,13 @@ def _summary(d, mission, t_end):
         if l["type"] == "goto":
             info["eta_min_p50"] = float(np.nanmedian(d.arrive[i]) / 60) if reached.any() else None
             if d.sense is not None and reached.any():
-                # sensors on: the drone ended the leg where it believed the point was. It fails when the truth was further off than the tolerance and
-                # than it believed: without navigation error the two distances are one, so nothing fails here that passed before
+                # sensors on: the drone ended the leg when it BELIEVED it was within the tolerance of the point. It fails when it was then further than
+                # the tolerance from where it took itself to be. Not "further than the tolerance from the point": a leg ends at the edge of that circle,
+                # so the smallest error would fail half the runs. `miss_m` (the true distance from the point) is reported beside it.
                 info["miss_m_p50"], info["miss_m_p90"] = float(np.nanmedian(d.miss[i])), float(np.nanpercentile(d.miss[i], 90))
-                lost = reached & (np.nan_to_num(d.miss[i]) > np.maximum(l["tol_m"], np.nan_to_num(d.miss_bel[i])) + 1e-6)
-                why = np.where((why == "") & lost, f"goto ended over {l['tol_m']:.0f} m from its point (navigation error)", why)
+                info["nav_err_m_p50"], info["nav_err_m_p90"] = float(np.nanmedian(d.nav_err[i])), float(np.nanpercentile(d.nav_err[i], 90))
+                lost = reached & (np.nan_to_num(d.nav_err[i]) > l["tol_m"])
+                why = np.where((why == "") & lost, f"goto ended over {l['tol_m']:.0f} m from where it took itself to be (navigation error)", why)
         if l["type"] in ("hold", "follow") and d.err[i]:
             e = np.array(d.err[i])
             per = np.array([np.nanpercentile(e[:, b], 95) if np.isfinite(e[:, b]).any() else np.nan for b in range(B)])
