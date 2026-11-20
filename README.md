@@ -49,9 +49,9 @@ Everything in `site/` is static: the quick check runs on the viewer's own machin
 
 | | How |
 |---|---|
-| **A drone** | Hangar → *Add a design*. Either a **simple shape** (torpedo AUV, buoyancy glider, cylinder pod, monohull, catamaran, quadcopter frame: a few dimensions in metres) or a **3-D model file** (STL/OBJ/PLY/glTF/3MF/STEP; for a sub, also how it moves: propeller + fins, buoyancy glider, or six-thruster ROV). Plus mass (blank for a sub = neutrally buoyant), propulsion or pump power, battery, electronics load, material and wall thickness. |
-| **Where & when** | Plan → pick the time, add drones with a start point and legs (`goto`, `hold`, `follow` another drone). |
-| **Keep in range** | Plan → *Add a range requirement*: drones A and B within N metres (3-D or horizontal), for at least X % of the time, optionally only during a time window. |
+| **A drone** | Robots → *Add a robot*. Either a **simple shape** (torpedo AUV, buoyancy glider, cylinder pod, monohull, catamaran, quadcopter frame: a few dimensions in metres) or a **3-D model file** (STL/OBJ/PLY/glTF/3MF/STEP; for a sub, also how it moves: propeller + fins, buoyancy glider, or six-thruster ROV). Plus mass (blank for a sub = neutrally buoyant), propulsion or pump power, battery, electronics load, material and wall thickness. |
+| **Where & when** | Mission → pick the time, add robots with a start point and legs (`goto`, `hold`, `follow` another drone). |
+| **Keep in range** | Mission → *Add a range requirement*: drones A and B within N metres (3-D or horizontal), for at least X % of the time, optionally only during a time window. |
 | **Sensors** | API only for now (the web form has no Sensors fields yet). A mission and a live session take `"sensors": "on"` (the default through the API) or `"perfect"` (the robots fly on the true state). A design's spec takes a `sensors` object, for example `"sensors": {"gps": {"cep_m": 1.5}, "dvl": {}, "acoustic": {"loss": 0.2}}`: a sensor you leave out has the default of its kind, `false` removes it (only `gps`, `dvl`, `acoustic` and `radio` can go), an object overrides its numbers, and a DVL is fitted only when you ask for one. A glider's drone takes `surface_min` (1 to 1440 minutes, default 180): how often it comes up for a GPS fix. A bad value is a 400 that names the field. See *What the robots know*. |
 
 **Or all from one file:** put your CAD files in `lab/cad/`, fill in the numbers and the deployment in
@@ -205,7 +205,7 @@ Your code reads every robot's estimate directly, with no radio or acoustic link 
 `hours` (0.5–48, default 6) is how long the session can run; its weather and ocean are loaded when it is
 created, so the first session in a new area takes a few minutes while HYCOM currents download (cached
 after that). The built-in autopilots fly each drone to its target, so your code is tested at the level it really
-works: deciding where each drone should be. The Emulator page does the same with ArduCopter, ArduRover
+works: deciding where each drone should be. The Autopilot page does the same with ArduCopter, ArduRover
 or ArduSub SITL in the loop.
 
 ## Proof
