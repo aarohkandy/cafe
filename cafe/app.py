@@ -107,17 +107,23 @@ SPEC_CHOICES = dict(structure=("shell", "solid"), design_category=("A", "B", "C"
 SPEC_TEXT = ("name", "note")
 
 
-def clean_spec(s, need):
+def clean_spec(s, need, kind=None):
     """The trust boundary for a design spec: known keys only, numbers finite and positive (hotel load and
-    top depth may be 0), choices from their lists. Anything else is a 400, never a crash mid-characterization."""
+    top depth may be 0), choices from their lists, `sensors` as `cafe.sensors.clean` takes them for this kind
+    of robot. Anything else is a 400, never a crash mid-characterization."""
     if not isinstance(s, dict):
         raise HTTPException(400, "spec must be a JSON object")
-    from cafe import fea
+    from cafe import fea, sensors
     out = {}
     for k, v in s.items():
         if v in (None, ""):
             continue
-        if k in SPEC_FIELDS:
+        if k == "sensors":
+            try:
+                v = sensors.clean(v, kind)
+            except ValueError as e:
+                raise HTTPException(400, str(e))
+        elif k in SPEC_FIELDS:
             if isinstance(v, bool) or not isinstance(v, (int, float, str)):
                 raise HTTPException(400, f"{k} must be a number")
             try:
@@ -163,7 +169,7 @@ async def create_design(mesh: UploadFile = File(...), spec: str = Form(...)):
         raise HTTPException(400, f"spec must be plain JSON with finite numbers ({e})")
     if not isinstance(s, dict) or s.get("kind") not in KINDS:
         raise HTTPException(400, "kind must be one of uuv (under water), usv (on water), uav (over water)")
-    s = clean_spec(s, ("power_w", "battery_wh") if s["kind"] == "uuv" else ("mass", "power_w", "battery_wh"))
+    s = clean_spec(s, ("power_w", "battery_wh") if s["kind"] == "uuv" else ("mass", "power_w", "battery_wh"), s["kind"])
     suffix = pathlib.Path(mesh.filename or "m.stl").suffix.lower()
     if suffix not in (".stl", ".obj", ".ply", ".off", ".glb", ".gltf", ".step", ".stp", ".iges", ".igs", ".3mf"):
         raise HTTPException(400, f"can't read {suffix} files; use STL, OBJ, PLY, glTF, 3MF or STEP")
@@ -235,7 +241,7 @@ def create_shape_design(body: dict):
     if decided:
         raise HTTPException(400, f"{', '.join(decided)} come from the shape; for your own values, upload a model file")
     need = ("power_w", "battery_wh") if shapes.PARAMS[shape]["kind"] == "uuv" else ("mass", "power_w", "battery_wh")
-    spec = clean_spec(spec, need)
+    spec = clean_spec(spec, need, shapes.PARAMS[shape]["kind"])
     did = f"{_slug(spec.get('name', shape))}-{uuid.uuid4().hex[:6]}"
     try:
         d = _make_shape_design(DESIGNS / did, shape, dims, spec)
@@ -415,6 +421,8 @@ def check_fleet(body):
         if st != "done":
             raise HTTPException(400, f"{x['id']}: design isn't characterized yet ({st or 'missing'})")
         _point(x.get("start"), f"{x['id']}: start")
+        if x.get("surface_min") is not None and not (finite_real(x["surface_min"]) and 1 <= x["surface_min"] <= 24 * 60):
+            raise HTTPException(400, f"{x['id']}: surface_min (minutes between a glider's GPS fixes) must be between 1 and 1440")
         legs = x.get("legs")
         if not isinstance(legs, list) or not legs:
             raise HTTPException(400, f"{x['id']}: needs at least one leg")
@@ -452,6 +460,10 @@ def check_fleet(body):
     mh, ns = body.get("max_hours", 6), body.get("samples", 24)
     if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (mh, ns)) or not (0 < mh <= 48) or not (1 <= ns <= 64):
         raise HTTPException(400, "max_hours must be in (0, 48] and samples in [1, 64]")
+    # sensors are on for anything flown through the API unless it says "perfect" (the true state, as before sensor models): written into the body,
+    # so the stored mission says what it was flown with
+    if body.setdefault("sensors", "on") not in ("on", "perfect"):
+        raise HTTPException(400, 'sensors must be "on" or "perfect"')
     return drones
 
 

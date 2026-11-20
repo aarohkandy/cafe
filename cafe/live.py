@@ -2,10 +2,12 @@
 
     create  -> World with one run per drone (no Monte Carlo) and an "external" leg per drone
     step    -> set each drone's target (lat, lon, depth/altitude, optional speed), advance N seconds
-    state   -> where everything is, battery, local current/wind, and every range requirement
+    state   -> what each robot knows (its navigation estimate, its sensors' readings, the measured range of every range
+               requirement), the battery, and under `truth` where everything really is, to score with
 
 The built-in autopilots fly to the targets (like a GUIDED-mode autopilot would), so your code is tested
-at the level it actually works: deciding where each drone should be.
+at the level it actually works: deciding where each drone should be. They fly on the same estimate your code
+reads (`cafe/sensors.py`), unless the session is created with "sensors": "perfect".
 """
 import threading, time, uuid
 import numpy as np
@@ -38,7 +40,9 @@ def create(body, load_vehicle):
     if isinstance(hours, bool) or not isinstance(hours, (int, float)) or not (0.5 <= hours <= 48):
         raise ValueError("hours must be a number from 0.5 to 48")
     avail = envm.hours_after(t0)          # a World of H hours reads weather out to t0 + H + 2 h (mission.World)
+    # sensors are on unless the session asks for "perfect": your code is then tested on what the robots would know, not on the truth
     mission = dict(t0=body["t0"], max_hours=max(0.5, min(float(hours), avail - 2)), samples=1, seed=body.get("seed", 0), links=body.get("links", []),
+                   sensors=body.get("sensors", "on"),
                    drones=[dict(id=x["id"], vehicle=load_vehicle(x["design"]), start=x["start"],
                                 legs=[{"type": "external"}]) for x in body["drones"]])
     w = World(mission, B=1)
@@ -97,7 +101,11 @@ def step(sid, seconds, targets):
 
 
 def state(w):
-    out = dict(t=round(w.t, 2), drones={}, links=[])
+    """One shape, sensors on or perfect. The top level of a drone is what the robot knows: its navigation estimate (the position its own autopilot
+    flies on) and, under `sensors`, each sensor's latest reading. `truth` is the true state, which a real robot cannot read: it is there to score
+    with. A link's `distance_m` is the last measured range (None until there is one) and its `truth` the true distance and whether it is in range.
+    With perfect sensors the two are the same numbers."""
+    out = dict(t=round(w.t, 2), sensors=w.sensors, drones={}, links=[])
     for d in w.drones:
         lat, lon = w.frame.to_ll(d.st.p[:, 0], d.st.p[:, 1])
         R = dyn.quat_to_R(d.st.q)[0]
@@ -105,17 +113,19 @@ def state(w):
         eul = np.degrees(dyn.quat_to_euler(d.st.q)[0])
         e = d.env
         flow = e["wind_ne"][0] if d.veh.kind == "uav" else e["current_ne"][0]
+        truth = dict(lat=float(lat[0]), lon=float(lon[0]), z=float(-d.st.p[0, 2]) if d.veh.kind != "uuv" else float(d.st.p[0, 2]),
+                     heading_deg=float(eul[2] % 360), ground_speed=float(np.hypot(v[0], v[1])), vertical_speed=float(-v[2]))
+        known = d.sense.report(w.frame) if d.sense else dict(truth, position_source="truth", fix_age_s=0.0, sensors=None)
         out["drones"][d.id] = dict(
-            lat=float(lat[0]), lon=float(lon[0]), z=float(-d.st.p[0, 2]) if d.veh.kind != "uuv" else float(d.st.p[0, 2]),
-            z_meaning="depth (m)" if d.veh.kind == "uuv" else "altitude (m)", heading_deg=float(eul[2] % 360),
-            ground_speed=float(np.hypot(v[0], v[1])), vertical_speed=float(-v[2]),
-            battery_left=float(1 - d.st.energy_wh[0] / d.veh.battery_wh), alive=bool(d.st.alive[0]),
-            failure=str(d.fail[0]) or None, flow_ne=[float(x) for x in flow],
-            flow_kind="wind" if d.veh.kind == "uav" else "current")
+            known, z_meaning="depth (m)" if d.veh.kind == "uuv" else "altitude (m)",
+            battery_left=float(1 - d.st.energy_wh[0] / d.veh.battery_wh), alive=bool(d.st.alive[0]), failure=str(d.fail[0]) or None,
+            truth=dict(truth, flow_ne=[float(x) for x in flow], flow_kind="wind" if d.veh.kind == "uav" else "current"))
     for lk in w.links:
         e = lk.a.st.p[0] - lk.b.st.p[0]
         dist = float(np.linalg.norm(e[:2] if lk.horizontal else e))
-        out["links"].append(dict(a=lk.a.id, b=lk.b.id, distance_m=dist, max_m=lk.max_m, in_range=dist <= lk.max_m))
+        hop = w.hops.get(frozenset((lk.a.id, lk.b.id)))
+        seen = hop.report(w.t) if hop else dict(distance_m=dist, age_s=0.0, via="truth")
+        out["links"].append(dict(seen, a=lk.a.id, b=lk.b.id, max_m=lk.max_m, truth=dict(distance_m=dist, in_range=dist <= lk.max_m)))
     return out
 
 

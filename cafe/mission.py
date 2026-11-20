@@ -15,7 +15,7 @@ z: altitude (m, up) for quads, depth (m, down) for subs, ignored for boats. Foll
 import datetime as dt, time
 import numpy as np
 
-from cafe import ctrl, dyn, env as envm
+from cafe import ctrl, dyn, env as envm, sensors as sensorsm
 from cafe.pm.jsonio import load_json
 from cafe.pm import vv
 from cafe.vehicle import RHO, G
@@ -132,6 +132,12 @@ class Drone:
         self.fail = np.full(B, "", dtype=object)
         self.max_depth = np.zeros(B); self.max_roll = np.zeros(B); self.sat = np.zeros(B); self.cur_max = np.zeros(B)
         self.track = []
+        # sensors on (World sets these): the drone's sensors.Suite, and per drone it follows the sensors.Hop that carries that drone's reports
+        self.sense, self.peer = None, {}
+        # goto legs: the true distance from the point when the drone took itself to have arrived, and the distance it believed
+        self.miss, self.miss_bel = np.full((len(self.legs), B), np.nan), np.full((len(self.legs), B), np.nan)
+        # a glider comes up for a GPS fix this long after its last one (sensors on). 180 min is an assumption: the lab's own interval belongs here
+        self.surface_s = 60.0 * float(spec.get("surface_min", 180.0)) if self.glider else 0.0
         fmin = ctrl.fin_min_speed(v)
         self.loiter_r = 0.0
         if k == "uuv" and ctrl.family(v) == "steered":
@@ -225,6 +231,26 @@ class World:
             d.deep_limit = 0.5 * G * np.max(tp) ** 2 / (2 * np.pi) + d.veh.length   # half the longest wavelength
         self.links = [Link(l, self.by_id, B) for l in mission.get("links", [])]
         self.t, self.next_rec = 0.0, 0.0
+        # "on": every drone flies on what its sensors give it (cafe.sensors) and is still scored on the truth. "perfect" (the default here, so that
+        # receipts and site data keep their numbers; the API asks for "on" unless told otherwise) is the true state, as before sensors existed.
+        self.sensors, self.hops = mission.get("sensors", "perfect"), {}
+        if self.sensors not in ("on", "perfect"):
+            raise ValueError('sensors must be "on" or "perfect"')
+        if self.sensors == "on":
+            seed = mission.get("seed", 0)
+            seed = seed if isinstance(seed, int) and not isinstance(seed, bool) and seed >= 0 else 0
+            for i, d in enumerate(drones):       # each suite has its own generator: the draws above are the same with sensors on or off
+                d.sense = sensorsm.Suite(d.veh, d.st, np.random.default_rng([seed, 7919, i]))
+                d.hold_at = d.sense.p.copy()
+            pairs = {frozenset((lk.a.id, lk.b.id)): lk for lk in self.links}
+            follows = [(d, l["target"]) for d in drones for l in d.legs if l["type"] == "follow"]
+            for d, lead in follows:
+                pairs.setdefault(frozenset((d.id, lead)), None)
+            for j, (key, lk) in enumerate(pairs.items()):
+                a, b = (self.by_id[i] for i in sorted(key))
+                self.hops[key] = sensorsm.Hop(a, b, np.random.default_rng([seed, 104729, j]), lk.max_m if lk else np.inf, bool(lk and lk.horizontal))
+            for d, lead in follows:
+                d.peer[lead] = self.hops[frozenset((d.id, lead))]
 
     def wind_bias(self, t):
         """(B, 2) wind error at mission time t: each run's fixed draw times the sigma at its distance from the real weather."""
@@ -269,8 +295,11 @@ class World:
                     flow += orb[:, 0] * [1, 1, -1]          # (N, E, Up) -> NED
                     acc = oacc[:, 0] * [1, 1, -1]
                 tgt, v_cap, yaw = _targets(d, self.by_id, B)
-                v_des, dist = d.ap.velocity_cmd(d.st.p, tgt, v_cap)
-                cmd = d.ap(d.st, v_des, flow, d.dt)
+                bel = d.sense.bel if d.sense else d.st       # the autopilot flies on what the sensors give it; the physics and the scoring stay true
+                if d.sense and d.surface_s:
+                    d.ap.surfacing = (tt - d.sense.fix_t >= d.surface_s) & ~d.done
+                v_des, dist = d.ap.velocity_cmd(bel.p, tgt, v_cap)
+                cmd = d.ap(bel, v_des, d.sense.flow if d.sense else flow, d.dt)
                 deep = k == "uuv" and d.st.p[:, 2].min() > d.deep_limit
                 envd = dict(flow_ned=flow, wind_ned=np.column_stack([e["wind_ne"], np.zeros(B)]), rho_air=e["rho_air"],
                             rho_water=e["rho_water"])
@@ -284,6 +313,10 @@ class World:
                     # finished drones are recovered/landed: frozen where they finished, no more battery use
                     for arr, old in zip((d.st.p, d.st.v, d.st.w, d.st.q, d.st.energy_wh), keep):
                         arr[parked] = old[parked]
+                if d.sense:
+                    near_top = k == "uuv" and (d.st.p[:, 2] < 3.0).any()      # a sub's antenna is judged against the wave above it, not the mean level
+                    eta = d.waves.eta(d.st.p[:, None, 0], d.st.p[:, None, 1], d.st.t)[:, 0] if near_top else 0.0
+                    d.sense.update(d.st, flow, d.dt, e.get("floor"), eta)
                 d.sat += (np.abs(cmd).max(1) > 0.98) * d.dt
                 _advance_legs(d, dist, B, self.by_id)
             _limits(d)
@@ -298,12 +331,14 @@ class World:
                                     wh=d.st.energy_wh[:8].round(2).tolist(), leg=d.leg[:8].tolist(),
                                     wind=np.round(d.env["wind_ne"][0], 2).tolist(),
                                     current=np.round(d.env["current_ne"][0], 3).tolist()))
+            for hop in self.hops.values():
+                hop.step(t)
             for lk in self.links:
                 lk.record(t)
             self.next_rec += 1.0
 
     def result(self):
-        out = dict(t_sim=self.t, wall_s=time.time() - self.t_wall, samples=self.B, env=self.E.sources, env_frozen=self.E.frozen,
+        out = dict(t_sim=self.t, wall_s=time.time() - self.t_wall, samples=self.B, env=self.E.sources, env_frozen=self.E.frozen, sensors=self.sensors,
                    drones={d.id: _summary(d, self.mission, self.t) for d in self.drones})
         out["links"] = [lk.summary() for lk in self.links]
         out["warnings"] = self.warnings
@@ -461,7 +496,9 @@ def _fleet(out, drones, links, mission):
 
 
 def _targets(d, by_id, B):
-    """Where each sample of this drone is trying to be right now, and how fast it may go."""
+    """Where each sample of this drone is trying to be right now, and how fast it may go. With sensors on it steers by where it takes itself
+    to be, and a follower by where its leader last reported itself to be."""
+    P = d.sense.p if d.sense else d.st.p
     tgt = d.hold_at.copy()
     v_cap = d.ap.v_cruise * 0.5
     for i, l in enumerate(d.legs):
@@ -477,7 +514,8 @@ def _targets(d, by_id, B):
         elif l["type"] == "follow":
             lead = by_id[l["target"]]
             off = np.array(l.get("offset", [0, 0, 0]), float)
-            tgt[on] = lead.st.p[on] + [off[0], off[1], -off[2]]
+            hop = d.peer.get(l["target"])
+            tgt[on] = (hop.where(lead.id, d.st.t) if hop else lead.st.p)[on] + [off[0], off[1], -off[2]]
             if d.veh.kind == "uav":
                 tgt[on, 2] = np.minimum(tgt[on, 2], -2.0)
             v_cap[on] = d.ap.v_max
@@ -485,14 +523,14 @@ def _targets(d, by_id, B):
         # a finned sub can't hover: below its fin control speed it floats up. Loiter on a circle instead.
         # also when a goto point is (nearly) straight above or below: spiral to its depth instead of stalling
         holding = np.array([d.leg[b] >= len(d.legs) or d.legs[d.leg[b]]["type"] == "hold" or
-                            (d.legs[d.leg[b]]["type"] == "goto" and abs(tgt[b, 2] - d.st.p[b, 2]) > d.legs[d.leg[b]]["tol_m"] / 2)
+                            (d.legs[d.leg[b]]["type"] == "goto" and abs(tgt[b, 2] - P[b, 2]) > d.legs[d.leg[b]]["tol_m"] / 2)
                             for b in range(B)])
         if holding.any():
-            e = tgt[holding] - d.st.p[holding]
+            e = tgt[holding] - P[holding]
             r = np.linalg.norm(e[:, :2], axis=1)
             if (r < 3 * d.loiter_r).any():
                 tang = np.column_stack([-e[:, 1], e[:, 0]]) / np.maximum(r, 1e-6)[:, None]
-                aim = d.st.p[holding, :2] + tang * d.loiter_r + e[:, :2] * (1 - d.loiter_r / np.maximum(r, 1e-6))[:, None]
+                aim = P[holding, :2] + tang * d.loiter_r + e[:, :2] * (1 - d.loiter_r / np.maximum(r, 1e-6))[:, None]
                 near = r < 3 * d.loiter_r
                 idx = np.where(holding)[0][near]
                 tgt[idx, :2] = aim[near]
@@ -514,7 +552,12 @@ def _advance_legs(d, dist, B, by_id):
         if fin.any():
             d.arrive[i, fin] = t
             if l["type"] == "goto":
-                d.hold_at[fin] = d.st.p[fin]
+                P = d.sense.p if d.sense else d.st.p        # it holds where it takes itself to have arrived; how far that is from the point is scored true
+                d.hold_at[fin] = P[fin]
+                flat = d.veh.kind == "usv" or d.glider      # the same distance `velocity_cmd` steers on
+                for kept, pos in ((d.miss, d.st.p), (d.miss_bel, P)):
+                    off = (pos - l["_p"])[fin]
+                    kept[i, fin] = np.linalg.norm(off[:, :2] if flat else off, axis=1)
             d.leg[fin] += 1; d.leg_t0[fin] = t
     if abs(t - round(t)) < d.dt / 2:      # hold/follow errors at ~1 Hz, after 30 s settle
         for i, l in enumerate(d.legs):
@@ -591,6 +634,11 @@ def _advice(d, why, cap, reserve, mission):
                    f"strongest current {cur:.2f} m/s ({cur / max(top, 1e-6):.0%} of top speed)" +
                    ("; the current is stronger than it can swim against: change the route, the hour, or use a faster vehicle" if cur >= top
                     else "; allow more time or a faster vehicle"))
+    if has("navigation error"):
+        off = max(float(np.nanpercentile(m[mc], 90)) for m in d.miss if not np.isnan(m[mc]).all())
+        out.append(f"navigation: it took itself to have arrived while up to {off:.0f} m from a goto point (9 runs in 10 are closer); a tolerance of "
+                   f"at least {off:.0f} m would pass, or a better position there: a more accurate GPS, a DVL within reach of the seafloor, or a "
+                   "surfacing for a fix before the point")
     return out
 
 
@@ -611,6 +659,12 @@ def _summary(d, mission, t_end):
         info["completed"] = float(reached.mean())
         if l["type"] == "goto":
             info["eta_min_p50"] = float(np.nanmedian(d.arrive[i]) / 60) if reached.any() else None
+            if d.sense is not None and reached.any():
+                # sensors on: the drone ended the leg where it believed the point was. It fails when the truth was further off than the tolerance and
+                # than it believed: without navigation error the two distances are one, so nothing fails here that passed before
+                info["miss_m_p50"], info["miss_m_p90"] = float(np.nanmedian(d.miss[i])), float(np.nanpercentile(d.miss[i], 90))
+                lost = reached & (np.nan_to_num(d.miss[i]) > np.maximum(l["tol_m"], np.nan_to_num(d.miss_bel[i])) + 1e-6)
+                why = np.where((why == "") & lost, f"goto ended over {l['tol_m']:.0f} m from its point (navigation error)", why)
         if l["type"] in ("hold", "follow") and d.err[i]:
             e = np.array(d.err[i])
             per = np.array([np.nanpercentile(e[:, b], 95) if np.isfinite(e[:, b]).any() else np.nan for b in range(B)])

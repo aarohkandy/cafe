@@ -174,6 +174,9 @@ class Autopilot:
             self.diving = np.ones(self.B, bool)
         z = st.p[:, 2]
         self.diving = np.where(z >= bottom, False, np.where(z <= top, True, self.diving))
+        surfacing = getattr(self, "surfacing", None)      # mission sets it when a GPS fix is due: climb, and stay up until it is taken
+        if surfacing is not None:
+            self.diving = np.where(surfacing, False, self.diving)
         eul = quat_to_euler(st.q)
         th_d = np.where(self.diving, -self.GLIDE, self.GLIDE)
         e = th_d - eul[:, 1]

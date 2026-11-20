@@ -100,6 +100,7 @@ class Vehicle:
     length: float = 1.0
     cob: np.ndarray = None          # centre of buoyancy, FRD relative to CoG (fully submerged)
     cross: dict = None              # hull lift: body axis (1 y, 2 z) -> (alphas, KF, KM) table, see hull_lift
+    sensors: dict = None            # what it carries and how good each is: sensor -> its numbers (cafe.sensors.resolve)
 
     @property
     def M(self):
@@ -332,6 +333,8 @@ def build(kind, mesh_flu, spec, hangar=None):
                 rot_damp=rot, battery_wh=float(spec.get("battery_wh", 100)), hotel_w=float(spec.get("hotel_w", 5)),
                 power_w=float(spec["power_w"]), cells=int(spec.get("cells", 4)), sources=sources,
                 linear_damp=lin, length=float(m.extents.max()), cross=cross)
+    from cafe import sensors          # here, not at the top: sensors imports dyn, which imports this module
+    v.sensors = sensors.resolve(kind, sensors.clean(spec.get("sensors"), kind))
     if cross:
         v.limits["lift_gci"] = gci_l
     if kind in ("uuv", "usv"):
