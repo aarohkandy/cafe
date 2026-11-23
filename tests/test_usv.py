@@ -421,6 +421,16 @@ def test_upwind_tacks_and_stays_out_of_irons():
     assert np.all(np.abs(xte) < (s.md["corridor_km"] + 3.0) * 1e3)             # held in the corridor
 
 
+def test_outside_the_corridor_with_every_heading_carried_outward_the_boat_drifts_least():
+    """Before: when the set carried every heading outward the -1e6 penalty was the same on all of them, the argmax fell back to plain VMG and the
+    boat sailed on with the whole current as cross-track drift.  Wind 5.3 m/s from the east, 0.5 m/s westward set, no waves, the default 5 km
+    corridor and 20 km tolerance, bias -0.3, 24 h: the largest |xte| was 39.13 km before the change (swept_off_track from 41340 s) and is 11.05 km
+    after it (no failure; the boat still drifts, more slowly, since no heading holds the line)."""
+    s = sim(AnalyticEnv(wind=(-5.3, 0.0), current=(-0.5, 0.0), hs=0.0), m=2)
+    s.run(24 * HR, 60.0)
+    assert np.abs(s._geom()[2]).max() < s.md["track_tolerance_km"] * 1e3 and not s.fail["swept_off_track"].any()
+
+
 def test_downwind_gybes_to_make_vmg():
     s = sim(AnalyticEnv(wind=(0.0, 6.0), hs=1.0), m=2)                         # wind from the south, going north
     s.run(24 * HR, 60.0)
@@ -566,8 +576,9 @@ def test_swept_off_track_station_and_section():
     st_.run(12 * HR, 300.0)
     assert 20e3 / 0.9 / HR < first_h(st_, "swept_off_track") < 8.0             # 20 km at about 0.9 m/s
     sec = sim(AnalyticEnv(wind=(-4.0, 0.0), current=(0.9, 0.0), hs=0.5), m=2)
-    sec.run(12 * HR, 300.0)
-    assert sec.fail["swept_off_track"].all()                                   # cross-track current beats a 4 m/s beam wind
+    # 12 h before DECISIONS 1108: the first failure was between 6 and 12 h (xte 19.0 km at 6 h); now it is after 12 h (19.0 km at 12 h)
+    sec.run(24 * HR, 300.0)
+    assert sec.fail["swept_off_track"].all()                                   # cross-track current beats a 4 m/s beam wind (drift 0.44 m/s, was 0.85)
     ok = sim(AnalyticEnv(wind=(-6.0, 0.0), hs=0.5), m=2)
     ok.run(12 * HR, 300.0)
     assert not ok.fail["swept_off_track"].any()

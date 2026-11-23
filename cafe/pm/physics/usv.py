@@ -61,7 +61,8 @@ Stage 1.  `USVSim` follows the interface of cafe.pm.physics.glider.GliderSim (fa
 heading is chosen from 72 candidates to maximise velocity made good toward the active waypoint, ground velocity = through-water
 velocity (at the track angle heading - side * leeway) + surface current + Stokes drift; a tack or gybe costs
 V * t_tack of distance and is made only if the VMG gain over tack_horizon pays it back; speed is tack_speed_frac of the polar
-during the manoeuvre; on a section only headings that reduce the cross-track error are allowed outside the corridor.
+during the manoeuvre; on a section only headings that reduce the cross-track error are allowed outside the corridor, and when none does
+the one with the least outward cross-track speed is chosen (not the best VMG).
 Failure flags (first occurrence in `first[name]`, epoch seconds: the end of the step in which it first holds, t0 for a start position that is not
 finite): becalmed = the best through-water speed over all headings is
 below the current speed for becalmed_after_h (DECISION: the BRIEF's 'SOG < current' read as speed through water, because a
@@ -632,8 +633,9 @@ class USVSim:
             _, uhat, xte, nl = self._geom()
             vmg = np.sum(g * uhat[:, None, :], -1)
             if self.mode == "section":                         # outside the corridor only headings that reduce |xte|
-                bad = (np.abs(xte) > md["corridor_km"] * 1e3)[:, None] & (np.sum(g * nl[:, None, :], -1) * xte[:, None] >= 0.0)
-                vmg = vmg - 1e6 * bad
+                out = np.sum(g * nl[:, None, :], -1) * np.sign(xte)[:, None]                  # outward cross-track speed per heading
+                bad = (np.abs(xte) > md["corridor_km"] * 1e3)[:, None] & (out >= 0.0)
+                vmg = np.where(bad.all(1)[:, None], -out, vmg - 1e6 * bad)  # none reduces |xte|: the least outward drift, not VMG
             pen = np.where((self.side[:, None] != 0.0) & (e["side"] != self.side[:, None]),
                            (self.stw * P["tack_time_s"] / P["tack_horizon_s"])[:, None], 0.0)
             best = np.argmax(vmg - pen, axis=1)
