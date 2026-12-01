@@ -229,7 +229,9 @@ def test_reply_is_the_state_in_ned_frd_with_the_clock_and_the_battery():
     j = __import__("json").loads(s.reply())
     assert j["timestamp"] == 1.25 and j["battery"] == {"voltage": 20.0, "current": 5.0}
     assert j["position"] == [4.0, 3.0, -5.0] and j["velocity"] == [2.0, 1.0, -3.0]
-    assert np.allclose(j["imu"]["gyro"], [0.1, -0.2, -0.3]) and np.allclose(j["imu"]["accel_body"], [0.5, -0.6, -uas.G0], atol=1e-5)
+    # `air()` keeps `_Sim1`'s start attitude, facing north: the world (east 0.5, north 0.6, up g) is body (forward 0.6, left -0.5, up g), FRD (0.6, 0.5, -g).
+    # The pin was [0.5, -0.6, -g], the world vector with only the FLU -> FRD flip (final review G-1).
+    assert np.allclose(j["imu"]["gyro"], [0.1, -0.2, -0.3]) and np.allclose(j["imu"]["accel_body"], [0.6, 0.5, -uas.G0], atol=1e-5)
     assert np.allclose(j["quaternion"], np.array([0.0, 0.0, 0.0, 0.0]) + uas._qm(uas._qm(uas._QC, np.asarray(s.q, float)[:, 0]), uas._QB))
     assert s.reply().endswith(b"\n")
 

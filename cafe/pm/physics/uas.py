@@ -950,6 +950,13 @@ def fly_sitl(env: Any, ship: Ship, t_launch: float, *, origin: XY = (0.0, 0.0), 
     th = threading.Thread(target=commander, daemon=True)
     th.start()
     last_fc, last_rec = -1, -1.0
+
+    def record() -> None:
+        tr["t"].append(sim.t)
+        tr["pos"].append(np.asarray(sim.p)[:, 0] - _ship_rel(ship, t_launch, ship0, sim.t))
+        tr["soc"].append(float(sim.soc[0]))
+        tr["tilt"].append(math.degrees(sim.tilt))
+        tr["ewh"].append(float(sim.ewh[0]))
     try:
         while not stop.is_set() and sim.t < cap:
             r, _, _ = select.select([sock], [], [], 0.5)
@@ -971,12 +978,7 @@ def fly_sitl(env: Any, ship: Ship, t_launch: float, *, origin: XY = (0.0, 0.0), 
                 last_fc = fc
                 if sim.t - last_rec >= 1.0:
                     last_rec = sim.t
-                    p = np.asarray(sim.p)[:, 0]
-                    tr["t"].append(sim.t)
-                    tr["pos"].append(p - _ship_rel(ship, t_launch, ship0, sim.t))
-                    tr["soc"].append(float(sim.soc[0]))
-                    tr["tilt"].append(math.degrees(sim.tilt))
-                    tr["ewh"].append(float(sim.ewh[0]))
+                    record()
             sock.sendto(sim.reply(), addr)
     finally:
         stop.set()
@@ -986,6 +988,8 @@ def fly_sitl(env: Any, ship: Ship, t_launch: float, *, origin: XY = (0.0, 0.0), 
         sock.close()
     if box["err"]:
         raise RuntimeError(f"SITL member failed: {box['err']}; autopilot said: {'; '.join(notes[-5:])}")
+    if sim.t > last_rec:          # the state the flight ended in: the 1 s records end as much as 1 s before it (+0.6 m above the deck, G-1)
+        record()
     soc, tilt = float(sim.soc[0]), math.degrees(sim.tilt_max)
     flags = dict(battery_reserve=np.array([soc < P["battery"]["reserve_frac"]]), wind_exceeds_airspeed=np.zeros(1, bool),
                  attitude_exceedance=np.array([tilt > P["limits"]["tilt_exceedance_deg"]]), lost_link=np.zeros(1, bool),
