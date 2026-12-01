@@ -5,6 +5,85 @@ Worktree `/Users/aaroh/Downloads/everything/cafe-fin-h`, cut from `mission-story
 `review/final_2026-12-01/probes/h_measure.py` (same script on both trees) and `probes/h_receipts.py`, unless marked "arithmetic". The stored designs are the
 worker's copies in `~/cafe-worker/cafe/data/designs` (result files dated 2026-10-11 to 2026-10-28); homebase's live copies were not read.
 
+## Follow-up after the lead's ruling (rule (b), surprise 2, L12)
+
+**Rule (b), done.** `vehicle.study_ratio(study)` (the stored `refinement_ratio` or NaN) and `vehicle.grid_index(study, g)` (inf for a study that stored
+no ratio, else `vv.gci_value(g)`) are the one rule. Everything reads indices through them: in `vehicle.build`, the on-axis drag directions of
+`hangar["cfd"]`, `resistance_gci` of `hangar["fs"]` (the ratio is on the top level of the free-surface result, `cfd.py:759-760`, as for the others)
+and `aoa_gci`; `hull_lift` (through `study_ratio`); and `hangar.grid_warning`. When any study it reads has no ratio, the warning is: "CFD grid study
+not usable: this robot's CFD was run before the grid ratio was stored, so its grid index cannot be trusted: run its setup again to get one; until then
+the mission takes the spread of an estimate, and a verdict for this vehicle is not decided by the CFD". A study that stores its ratio reads as before.
+The `drag_sigma` line I gave you does not change under rule (b).
+
+The six stored designs (`probes/h_measure.py designs`, on the worker's copies), `drag_sigma` and the grid warning:
+
+| design | on `8d137f7` | after C-1 (`54417d0`) | after rule (b) | warning on `8d137f7` | warning now |
+|---|---|---|---|---|---|
+| auv-139894 | 0.1593 | 0.30 | **0.30** | none | the rule (b) sentence |
+| Petrel | 0.2340 | 0.30 | **0.30** | none | the rule (b) sentence |
+| Gnat | 0.1204 | 0.1204 | **0.30** | none | the rule (b) sentence |
+| Tern | 0.1300 | 0.1300 | **0.30** | none | the rule (b) sentence |
+| Remora | 0.1567 | 0.30 | **0.30** | none | the rule (b) sentence |
+| Skiff | 0.1050 | 0.1050 | **0.30** | none | the rule (b) sentence |
+
+All six are at 0.30, as you expected, and all six now show the warning.
+
+**Test runs.** The 41 files of `probes/h_related.sh` on the final code (run `finh_rel3`): **3,761 passed, 2 failed**. The two failures are the C-2 cases
+that wait for your `drag_sigma` line. `ruff check cafe/pm tests` is clean (rc=0). With your `drag_sigma` line applied in this worktree and then reverted,
+the eight files that read the spread (`test_final_h`, `test_round20_m`, `test_round21_c`, `test_round21_d`, `test_round21_m`, `test_round22_d`,
+`test_round22_m`, `test_round23_c`) gave **rc=0**.
+
+**Surprise 2, done.** `hangar.run` writes "hull" or "full" to `hangar["cfd_aoa"]["part"]`. `vehicle.build` reads `part` first and falls back to the old
+`mesh` string for stored results. Test: `test_s2_a_new_incidence_study_keeps_its_cell_count_and_mesh_check` (through `hangar.run`, with the CFD studies
+monkeypatched) and `test_s2_build_reads_part_and_the_old_mesh_string_alike`.
+
+**Moved fixtures and pins** (each now gives the study the ratio the test means; no test was special-cased):
+
+Under rule (b) with the old fixtures (run `finh_rel2`), 37 tests failed in 16 test functions. Each fixture below now carries a ratio: 2.0 for the three
+real results in `tests/fixtures/cfd_real` (that is the ratio their stored `gci`s were made at; the JSON files themselves are not edited), and 1.3 for the
+hand-made studies (any stored ratio serves; the tests are about other things).
+- `tests/test_round20_m.py`: the `torpedo` and `wigley` fixtures get 2.0. Failed before the move: `test_m3_a_direction_with_no_index_...` (3; every
+  direction read inf, not one), `test_m3_a_speed_with_no_index_...` (3; the clean result's `resistance_gci` was inf). The `result()` dicts,
+  `fs` and `cfd_aoa` of `test_m3_the_hangar_warns_...` get 1.3 (1 failed: the no-ratio sentence came instead of "GCI up to 45%").
+- `tests/test_round21_c.py`: `cfd_result()`, and the `fs` and `cfd_aoa` cases of `test_m5_a_direction_with_no_gci_key_...` and of
+  `test_m5_nothing_to_say_...`, get 1.3. Failed before the move: `..._no_gci_key_...` (5), `..._not_a_number_...` (5), `..._nothing_to_say_...` (1),
+  `..._the_sentence_says_...` (1), `..._reads_its_limit_...` (1). All expected the per-index sentence.
+- `tests/test_round21_d.py`: **the pin `test_m5_the_real_results_of_the_repo_give_the_spread_they_gave` (3) moves.** As stored, the three real results
+  now give the estimate's spread (asserted); with `refinement_ratio=2.0` they give the spread they gave (the old assertions, unchanged). The real
+  results in `..._gci_key_is_missing_...` (6 failed), `..._a_real_direction_with_a_wide_index_...` (1 failed) and
+  `test_m5_a_speed_whose_gci_key_is_missing_...` (did not fail: it asserts inf and the estimate's spread, which it now got for the wrong reason) get 2.0.
+- `tests/test_round21_m.py`: the dict in `test_the_branch_leaves_the_trusted_numbers_as_they_were` gets 1.3 (1 failed: the 0.3 bound warned). The
+  dict in `test_any_untrusted_index_...` also gets 1.3: it did not fail (the new sentence also says "the spread of an estimate"), but it passed for
+  the wrong reason.
+- `tests/test_round22_m.py`: `wigley()` gets 1.3 (`test_a_finite_resistance_table_is_built_as_before` failed: `resistance_gci` was inf, not 0.02).
+- `tests/test_round22_d.py`: `quad_external()` gets 2.0, and `incidence()` gets 1.3 plus `gci=0.05` per direction (the C-2 move I first listed for you).
+  `test_m7_the_vehicles_lift_index_and_drag_spread_follow` failed (1). `tests/test_round23_c.py` imports both helpers; it passes.
+- `tests/test_final_h.py` (mine): `quad()` gets 2.0. In `test_c2_the_warning_counts_the_lift_index`, the no-ratio case now expects the rule (b) sentence.
+- `tests/test_round21_e.py` failed (1) on my first version, because it used `np.isfinite` where that file lists every finite test. The code now uses
+  `jsonio.finite_real` (`vehicle.has_ratio`), and nothing in that list moves.
+
+
+**What else rule (b) reaches (not my files, not changed):**
+- `python -m cafe._seed` seeds the cache from `/work/runs/{q1,t1,w1}`, and none of them has `refinement_ratio` (checked on the worker; the copies in
+  `tests/fixtures/cfd_real` have none either). A sample design whose CFD comes from the seeded cache keeps the "run its setup again" warning even after
+  its setup is run again: running it again reads the same seeded entry. Either `_seed` should refuse a result with no ratio, or those three runs should
+  be made again. As things stand, the warning's remedy is false for a seeded sample.
+- `_site_data.gci_table` (`hull.json`) prints each stored `gci` as a number. It does not go through `grid_index`, so it shows the ratio-2 indices as if
+  they could be trusted.
+- `receipts.hull_lift_algebra_receipts` builds its planted study with `mesh="full"` and no ratio. The fallback reads it, and its receipts compare forces
+  only, so nothing moves.
+
+**L12, corrected sentence for `docs/CREDIBILITY.md`:** "GCI values stored before `9e0bdc7` were made at the nominal ratio 2: every direction of the six
+stored designs solves to r = 2.0000, against cell-count ratios of 1.12 to 1.48. At those ratios the largest index per design is 0.41 (auv-139894), 0.34
+(Remora), 0.12 (Petrel, on-axis), 0.17 (Gnat), 1.02 (Tern, resistance) and 0.27 (Skiff, resistance). Since the final review, a CFD result with no stored
+`refinement_ratio` has no grid index (`vehicle.grid_index`), so each of these designs takes the estimate's 30 % drag spread, and the Hangar says to run
+its setup again, until it is run again on the present code. The seeded validation runs (`/work/runs/q1`, `t1`, `w1`) have no ratio either."
+
+**The drag estimate's limitation, a sentence for the record:** "With no CFD, a hull's drag is the Newtonian pressure estimate plus half the ITTC-57
+friction. On prolate spheroids of D 0.19 m at 1.5 m/s it is within its own 30 % spread of Hoerner's streamlined-body drag only from about L/D 7 to 12: the
+estimate over Hoerner is 3.20 at L/D 3.0, 2.37 at 4.0, 1.42 at 6.0, 0.96 at 8.4, 0.68 at 12.6, 0.59 at 16.8 and 0.55 at 21.1 (`review/final_2026-12-01/
+probes/h_measure.py`), so a short hull's drag is overstated up to 3 times and a slender one's understated by up to half."
+
 ## First: what the measuring found that the rulings did not expect
 
 1. **Every stored design's grid indices were made at the nominal ratio 2, not only the lift index.** None of the six stored results (`auv-139894`,
@@ -30,7 +109,7 @@ worker's copies in `~/cafe-worker/cafe/data/designs` (result files dated 2026-10
    Sentence for L12: "The six stored designs' indices were all made at r = 2 (each solves to 2.0000); at the cell-count ratio the largest per design is
    0.41 (auv-139894), 0.34 (Remora), 0.12 (Petrel, on-axis), 0.17 (Gnat), 1.02 (Tern, resistance), 0.27 (Skiff, resistance). Since the final review a hull-lift
    index with no stored ratio is no index, so the three subs take the estimate's spread; the Gnat, Tern and Skiff do not until their Hangar is run again."
-2. **`hangar.run` overwrites the incidence study's `mesh`** (`hangar["cfd_aoa"]["mesh"] = which`, the string "hull" or "full", over
+2. **(Fixed in the follow-up, above.) `hangar.run` overwrites the incidence study's `mesh`** (`hangar["cfd_aoa"]["mesh"] = which`, the string "hull" or "full", over
    `dict(cells, failed_checks)`), so no stored or future incidence study keeps its checkMesh result or its fine cell count. This is why C-5 below has no
    `failed_checks` for any incidence study, and why an old incidence study's ratio cannot be recovered. Not fixed (not in the batch; `vehicle.build` reads
    that key): the change is `hangar["cfd_aoa"]["part"] = which` in `hangar.run` and `hangar["cfd_aoa"].get("part", hangar["cfd_aoa"].get("mesh")) != "hull"`
@@ -44,7 +123,7 @@ worker's copies in `~/cafe-worker/cafe/data/designs` (result files dated 2026-10
 4. **C-7: the stored SUBOFF runs were not made with the default.** All three stored incidence results (`/work/runs/s1`, `s1_2grid`, `s1_10only`) carry
    `speed` 3.344, given on the command line (README line 182). So the reason given for keeping the 1.5 m/s default does not hold; the default is kept as
    ruled (changing it would move no stored number either).
-5. **C-2 needs the lead's change to `mission.drag_sigma` and moves one existing pin** (`tests/test_round22_d.py`, below).
+5. **C-2 needs the lead's change to `mission.drag_sigma`.** The `tests/test_round22_d.py` fixture move it needs is now on this branch (follow-up, above).
 
 ## Per finding
 

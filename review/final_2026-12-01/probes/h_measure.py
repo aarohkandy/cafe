@@ -35,7 +35,7 @@ def designs():
             design=d.name, kind=kind, layout=spec.get("layout"), drag_sigma=round(mission.drag_sigma(v), 4),
             lift_gci=v.limits.get("lift_gci"), aoa_gci=v.limits.get("aoa_gci"), aoa_refinement_ratio=aoa.get("refinement_ratio"),
             aoa_dir_gci={k: r.get("gci") for k, r in aoa.get("dirs", {}).items()}, cfd_dir_gci={k: r.get("gci") for k, r in (h.get("cfd") or {}).get("dirs", {}).items()},
-            warns=hangar.grid_warning(h) is not None, gm_shown_stored=res.get("geometry", {}).get("gm"), gm_shown_now=rep.get("gm"), gm_simulated=v.limits.get("gm_m"),
+            warns=hangar.grid_warning(h) is not None, warning=(hangar.grid_warning(h) or "")[:90], gm_shown_stored=res.get("geometry", {}).get("gm"), gm_shown_now=rep.get("gm"), gm_simulated=v.limits.get("gm_m"),
             frontal=rep["frontal_area"], side=rep["side_area"], top=rep["top_area"],
             acts={a.name: np.round(a.pos + v.cog, 4).tolist() for a in v.actuators if kind == "usv"}), default=float))
 

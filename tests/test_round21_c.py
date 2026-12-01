@@ -285,7 +285,7 @@ def trusted(monkeypatch):
 
 
 def cfd_result(*gcis):
-    return dict(cfd=dict(dirs={f"d{i}": ({} if g is None else dict(gci=g)) for i, g in enumerate(gcis)}))
+    return dict(cfd=dict(dirs={f"d{i}": ({} if g is None else dict(gci=g)) for i, g in enumerate(gcis)}, refinement_ratio=1.3))   # stored its ratio (rule (b))
 
 
 def test_m5_the_warning_reads_its_limit_from_the_one_constant_not_a_literal(trusted, monkeypatch):
@@ -299,8 +299,9 @@ def test_m5_the_warning_reads_its_limit_from_the_one_constant_not_a_literal(trus
     assert "GCI up to 20%" in hangar.grid_warning(cfd_result(0.05, 0.2))
 
 
-@pytest.mark.parametrize("res", [cfd_result(None), cfd_result(0.05, None), cfd_result(None, 0.05), dict(fs=dict(speeds={"1.0": {}, "1.5": dict(gci=0.01)})),
-                                 dict(cfd_aoa=dict(dirs={"x": {}}), fs=None)], ids=["only", "last", "first", "fs speed", "cfd_aoa"])
+@pytest.mark.parametrize("res", [cfd_result(None), cfd_result(0.05, None), cfd_result(None, 0.05),
+                                 dict(fs=dict(speeds={"1.0": {}, "1.5": dict(gci=0.01)}, refinement_ratio=1.3)),
+                                 dict(cfd_aoa=dict(dirs={"x": {}}, refinement_ratio=1.3), fs=None)], ids=["only", "last", "first", "fs speed", "cfd_aoa"])
 def test_m5_a_direction_with_no_gci_key_is_no_index_not_a_converged_grid(trusted, res):
     """Before: `r.get('gci', 0.0)` read a missing key as a perfect grid and printed nothing."""
     w = hangar.grid_warning(res)
@@ -324,4 +325,4 @@ def test_m5_the_sentence_says_what_the_mission_does_and_no_longer_that_verdicts_
 
 def test_m5_nothing_to_say_for_no_study_or_a_converged_one(trusted):
     assert hangar.grid_warning({}) is None and hangar.grid_warning(dict(cfd=None, cfd_aoa=None, fs=None)) is None and hangar.grid_warning(cfd_result()) is None
-    assert hangar.grid_warning(dict(cfd=cfd_result(0.0, 0.125)["cfd"], fs=dict(speeds={"1.0": dict(gci=0.0276)}))) is None
+    assert hangar.grid_warning(dict(cfd=cfd_result(0.0, 0.125)["cfd"], fs=dict(speeds={"1.0": dict(gci=0.0276)}, refinement_ratio=1.3))) is None

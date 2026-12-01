@@ -40,7 +40,7 @@ def sample(name):
 
 
 def quad_external():
-    return json.loads((REAL / "quad.external.json").read_text())
+    return dict(json.loads((REAL / "quad.external.json").read_text()), refinement_ratio=2.0)  # the ratio its gci were made at (rule (b))
 
 
 # ---------------------------------------------------------------------------------------------------------- M-6: a vector that is not three finite numbers
@@ -104,13 +104,13 @@ def incidence(alphas=(5.0, 10.0), planes=("+y", "+z"), drop=(), how="force_coars
     rng = np.random.default_rng(0)
     labels = ["+x", *planes, *(f"x{p}{a:g}" for p in planes for a in alphas)]
     dirs = {lab: dict(force=list(rng.normal(size=3)), moment=list(rng.normal(size=3)), force_coarse=list(rng.normal(size=3)),
-                      moment_coarse=list(rng.normal(size=3))) for lab in labels}
+                      moment_coarse=list(rng.normal(size=3)), gci=0.05) for lab in labels}     # every real direction has its index (final review C-2)
     for lab in drop:
         if how == "null":
             dirs[lab]["force_coarse"][1] = None
         else:
             del dirs[lab][how]
-    return dict(rho=1025.0, speed=1.5, L=1.0, alphas=list(alphas), planes=list(planes), dirs=dirs)
+    return dict(rho=1025.0, speed=1.5, L=1.0, alphas=list(alphas), planes=list(planes), dirs=dirs, refinement_ratio=1.3)   # stored its ratio (rule (b))
 
 
 @pytest.mark.parametrize("lab, key", [("x+y5", "force"), ("+x", "moment"), ("+z", "force"), ("x+z10", "moment")])

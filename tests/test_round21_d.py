@@ -118,10 +118,14 @@ def sample(name):
 @pytest.mark.parametrize("name, file, key, gcis", [("quad", "quad.external.json", "dirs", 0.0670), ("torpedo", "torpedo.external.json", "dirs", 0.1254),
                                                    ("wigley", "wigley.surface.json", "speeds", 0.0319)])
 def test_m5_the_real_results_of_the_repo_give_the_spread_they_gave(name, file, key, gcis):
-    """The six real results the seed's cases take (GCIs 0.001 to 0.125): no index above 0.3, none missing, so `q23` has the vehicle spreads of `q22`."""
+    """The six real results the seed's cases take (GCIs 0.001 to 0.125): no index above 0.3, none missing, so `q23` has the vehicle spreads of `q22`.
+    Final review, rule (b): they predate `refinement_ratio` (their indices were made at the nominal 2), so as stored they have no index and give an
+    estimate's spread; with the ratio they were made at, the spread they gave."""
     res = json.loads((REAL / file).read_text())
     kind, mesh, spec = sample(name)
-    v = vehicle.build(kind, mesh, spec, {("fs" if key == "speeds" else "cfd"): res})
+    k = "fs" if key == "speeds" else "cfd"
+    assert "refinement_ratio" not in res and mission.drag_sigma(vehicle.build(kind, mesh, spec, {k: res})) == EST
+    v = vehicle.build(kind, mesh, spec, {k: dict(res, refinement_ratio=2.0)})
     worst = max(r["gci"] for r in res[key].values())
     assert worst == pytest.approx(gcis, abs=5e-5) and worst < vv.GCI_TRUSTED
     assert mission.drag_sigma(v) == pytest.approx(math.hypot(H, worst), abs=1e-12) and mission.drag_sigma(v) < EST
@@ -131,7 +135,7 @@ def test_m5_the_real_results_of_the_repo_give_the_spread_they_gave(name, file, k
 @pytest.mark.parametrize("at", [0, 3, 5])
 def test_m5_a_direction_whose_gci_key_is_missing_is_inf_in_the_drag_table_and_the_spread_is_an_estimates(name, file, key, at):
     """Before: `r.get("gci", 0.0)`, a converged grid (the spread stayed that of the other five directions)."""
-    res = json.loads((REAL / file).read_text())
+    res = dict(json.loads((REAL / file).read_text()), refinement_ratio=2.0)          # the ratio it was made at (rule (b))
     del res[key][list(res[key])[at]]["gci"]
     kind, mesh, spec = sample(name)
     v = vehicle.build(kind, mesh, spec, {"cfd": res})
@@ -141,7 +145,7 @@ def test_m5_a_direction_whose_gci_key_is_missing_is_inf_in_the_drag_table_and_th
 
 @pytest.mark.parametrize("at", [0, 1, 2])
 def test_m5_a_speed_whose_gci_key_is_missing_makes_the_resistance_index_inf(at):
-    res = json.loads((REAL / "wigley.surface.json").read_text())
+    res = dict(json.loads((REAL / "wigley.surface.json").read_text()), refinement_ratio=2.0)     # the ratio it was made at (rule (b))
     del res["speeds"][list(res["speeds"])[at]]["gci"]
     kind, mesh, spec = sample("wigley")
     v = vehicle.build(kind, mesh, spec, {"fs": res})
@@ -150,7 +154,7 @@ def test_m5_a_speed_whose_gci_key_is_missing_makes_the_resistance_index_inf(at):
 
 def test_m5_a_real_direction_with_a_wide_index_gives_an_estimates_spread():
     """The real torpedo with one direction's GCI at 1.5 (SUBOFF's study had ~150 %): the whole vehicle's spread is an estimate's, not 1.503."""
-    res = json.loads((REAL / "torpedo.external.json").read_text())
+    res = dict(json.loads((REAL / "torpedo.external.json").read_text()), refinement_ratio=2.0)   # the ratio it was made at (rule (b))
     res["dirs"]["+x"]["gci"] = 1.5
     kind, mesh, spec = sample("torpedo")
     v = vehicle.build(kind, mesh, spec, {"cfd": res})

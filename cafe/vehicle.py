@@ -289,7 +289,7 @@ def build(kind, mesh_flu, spec, hangar=None):
             Mo = FLU2FRD @ _vec3(r, "moment", d) / q
             Mc = Mo - np.cross(cog, F)                     # CFD moments are about the mesh origin
             fv = abs(np.dot(vis, DIRS[d])) / max(abs(np.dot(f, DIRS[d])), 1e-12)
-            drag[_flip(d)] = (F, Mc, fv, vv.gci_value(r.get("gci")))   # a NaN index or a missing key is inf: not trusted (round 20, M3; round 21, M-5)
+            drag[_flip(d)] = (F, Mc, fv, grid_index(c, r.get("gci")))  # a NaN index, a missing key or no stored ratio is inf: not trusted
         drag_re = (c["speed"], c["nu"], c["L"])
         sources["drag"] = "cfd"
     for d, vec in DIRS.items():
@@ -310,7 +310,8 @@ def build(kind, mesh_flu, spec, hangar=None):
     rot = np.array([abs(newtonian_drag(cen, nrm, area, None, np.eye(3)[k])[1][k]) for k in range(3)])
     cross = None
     if "cfd_aoa" in hangar:
-        A_h = A[:3, :3] if hangar["cfd_aoa"].get("mesh") != "hull" else \
+        part = hangar["cfd_aoa"].get("part", hangar["cfd_aoa"].get("mesh"))     # `part` since the final review; a stored result has the string in `mesh`
+        A_h = A[:3, :3] if part != "hull" else \
             spheroid_added_mass(hangar["cfd_aoa"]["L"], spec.get("hull_d", np.sqrt(m.extents[1] * m.extents[2])), rho)[:3, :3]
         cross, gci_l = hull_lift(hangar["cfd_aoa"], cog, A_h)
         sources["hull_lift"] = f"cfd ({', '.join(f'{a:g}' for a in cross[next(iter(cross))][0])} deg incidence)"
@@ -340,7 +341,7 @@ def build(kind, mesh_flu, spec, hangar=None):
     if cross:
         v.limits["lift_gci"] = gci_l
     if "cfd_aoa" in hangar:      # the incidence study's own drag indices: `hangar.grid_warning` counts them, so `mission.drag_sigma` reads them (final C-2)
-        v.limits["aoa_gci"] = vv.worst_gci(r.get("gci") for r in hangar["cfd_aoa"]["dirs"].values())
+        v.limits["aoa_gci"] = vv.worst_gci(grid_index(hangar["cfd_aoa"], r.get("gci")) for r in hangar["cfd_aoa"]["dirs"].values())
     if kind in ("uuv", "usv"):
         v.panels, v.limits["panel_volume_correction"] = _panels(mesh_flu, cog, target=600 if kind == "usv" else 1200)
         v.cob = (m.center_mass - cog) if m.is_watertight else np.zeros(3)
@@ -353,7 +354,7 @@ def build(kind, mesh_flu, spec, hangar=None):
             V1, R1 = float(sp[0][0]), sp[0][1]["resistance"]
             low = np.linspace(0, V1, 6)[:-1]                  # below the first CFD speed: R1 (V/V1)^2, not linear
             v.resistance = (np.r_[low, [float(k) for k, _ in sp]], np.r_[R1 * (low / V1) ** 2, [r["resistance"] for _, r in sp]])
-            v.limits["resistance_gci"] = vv.worst_gci(r.get("gci") for _, r in sp)
+            v.limits["resistance_gci"] = vv.worst_gci(grid_index(hangar["fs"], r.get("gci")) for _, r in sp)
             sources["resistance"] = "cfd (free surface)"
         v.windage = np.array([1.0 * _proj(m, ax) * 0.5 for ax in range(3)])   # ponytail: ~half the silhouette is above water
         sources["windage"] = "estimate (Cd 1.0 on half silhouette)"
@@ -381,6 +382,26 @@ def _vec3(r, key, d):
     return a
 
 
+def study_ratio(study):
+    """The refinement ratio a CFD study stored (`refinement_ratio`: the cell-count ratio its grid indices were made at, `cfd.ratio_from_cells`, on the top
+    level of an external, incidence or free-surface result), or NaN for a study that stored none. A result written before `9e0bdc7` (2026-10-28) has none:
+    its indices were made at the nominal ratio 2 (every stored design's solves to 2.0000; final review), which the cell-count ratio of these grids (1.1 to
+    1.5) makes 2.5 to 12 times too small."""
+    return float(study["refinement_ratio"]) if has_ratio(study) else float("nan")
+
+
+def has_ratio(study):
+    """Whether a CFD study stored its refinement ratio (a finite real number, `jsonio.finite_real`)."""
+    return finite_real((study or {}).get("refinement_ratio"))
+
+
+def grid_index(study, g):
+    """THE reading of a stored grid index (final review, the lead's rule (b)): `vv.gci_value(g)` for a study that stored its refinement ratio, inf (no index)
+    for one that did not, whatever its `gci` says. `build` (drag directions, `resistance_gci`, `aoa_gci`), `hull_lift` (through `study_ratio`) and
+    `hangar.grid_warning` read every index through it."""
+    return vv.gci_value(g) if has_ratio(study) else float("inf")
+
+
 def hull_lift(c, cog, A3):
     """Hull lift from the incidence runs, as a cross term the on-axis table can't express:
         F(d) = sum_ax d_ax^2 F_ax  +  max(d_x, 0) d_y K_y(a_y)  +  max(d_x, 0) d_z K_z(a_z)   (per unit 0.5 rho U^2)
@@ -399,7 +420,7 @@ def hull_lift(c, cog, A3):
     for no plane at all)"""
     from cafe.cfd import dvec, gci
     rho, q = c["rho"], 0.5 * c["rho"] * c["speed"] ** 2
-    rr = float(c["refinement_ratio"]) if finite_real(c.get("refinement_ratio")) else float("nan")    # NaN: `cfd.gci` gives no index
+    rr = study_ratio(c)                                                  # NaN: `cfd.gci` gives no index
     alphas = sorted(c.get("alphas") or [c["alpha"]])
 
     def frd(d, F="force", M="moment"):

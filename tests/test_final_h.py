@@ -7,6 +7,8 @@ C-3: the GM the Hangar shows is the one the dynamics use (`geom.report` takes th
 C-8: `geom.projected_area` counts the cells whose centres are inside, not the grid points on both edges.
 B-5: a boat's propellers and skegs sit 0.1 H above the keel, not 0.4 H under it.
 B-4: the no-CFD drag estimate's half friction is held to Hoerner's streamlined-body drag (a pin of arithmetic that does not change).
+Rule (b), the lead's: a CFD result that stored no `refinement_ratio` has no grid index anywhere (`vehicle.grid_index`), and the Hangar says why.
+Surprise 2: `hangar.run` keeps the incidence study's `mesh` (cells, mesh check) and puts "hull" or "full" in `part`.
 Each test of a fix fails on the tree at 8d137f7 (the hand-back has the messages)."""
 import json
 import math
@@ -40,8 +42,9 @@ def incidence(coarse=1.2, ratio=1.25, gci=0.1, planes=("+y", "+z")):
 
 
 def quad():
+    """The real quad result with the ratio its stored `gci`s were made at (2: it predates `refinement_ratio`), so that it reads as a study that stored one."""
     s = geom.SAMPLES["quad"]
-    return s["kind"], s["make"](), s["spec"], json.loads((REAL / "quad.external.json").read_text())
+    return s["kind"], s["make"](), s["spec"], dict(json.loads((REAL / "quad.external.json").read_text()), refinement_ratio=2.0)
 
 
 # ---------------------------------------------------------------------------------------------------------- C-1
@@ -79,7 +82,7 @@ def test_c2_the_warning_counts_the_lift_index():
     w = hangar.grid_warning(res)
     assert w and "GCI up to 107%" in w and "the spread of an estimate" in w
     res["cfd_aoa"].pop("refinement_ratio")
-    assert "or the study stored no refinement ratio" in hangar.grid_warning(res)
+    assert "run before the grid ratio was stored" in hangar.grid_warning(res)                       # rule (b): the cause is named
 
 
 def test_c2_build_stores_the_incidence_studys_worst_direction_index():
@@ -198,3 +201,75 @@ def test_c1_the_on_axis_drag_index_is_still_the_one_the_study_stored():
     v = vehicle.build(kind, mesh, spec, {"cfd": ext})
     assert {d: c[3] for d, c in v.drag.items()} == {vehicle._flip(d): r["gci"] for d, r in ext["dirs"].items()}
     assert cfd.gci(1.0, 1.2, ratio=1.25) == pytest.approx(0.6 / 0.5625)
+
+
+# ---------------------------------------------------------------------------------------------------------- rule (b): no stored ratio, no index
+STORED = dict(quad="quad.external.json", torpedo="torpedo.external.json", wigley="wigley.surface.json")
+
+
+@pytest.mark.parametrize("name", list(STORED))
+def test_rule_b_a_result_with_no_stored_ratio_has_no_index_and_the_hangar_says_why(name):
+    """The three real results (made before `9e0bdc7`: no `refinement_ratio`, indices at the nominal 2). Before: trusted, spreads 0.120, 0.157, 0.105."""
+    s = geom.SAMPLES[name]
+    res = json.loads((REAL / STORED[name]).read_text())
+    assert "refinement_ratio" not in res
+    h = {"fs" if name == "wigley" else "cfd": res}
+    v = vehicle.build(s["kind"], s["make"](), s["spec"], h)
+    assert mission.drag_sigma(v) == EST
+    w = hangar.grid_warning(h)
+    assert w.startswith("CFD grid study not usable: this robot's CFD was run before the grid ratio was stored") and "run its setup again" in w
+    assert "the spread of an estimate" in w
+    v = vehicle.build(s["kind"], s["make"](), s["spec"], {k: dict(r, refinement_ratio=2.0) for k, r in h.items()})     # the same study with its ratio
+    assert mission.drag_sigma(v) < EST and hangar.grid_warning({k: dict(r, refinement_ratio=2.0) for k, r in h.items()}) is None
+
+
+def test_rule_b_every_reader_goes_through_the_one_rule():
+    kind, mesh, spec, ext = quad()
+    inc = dict(incidence(coarse=1.02), rho=ext["rho"], speed=ext["speed"])
+    v = vehicle.build(kind, mesh, spec, {"cfd": ext, "cfd_aoa": inc})
+    assert all(np.isfinite(c[3]) for c in v.drag.values()) and v.limits["aoa_gci"] == 0.1 and np.isfinite(v.limits["lift_gci"])
+    ext.pop("refinement_ratio")
+    inc.pop("refinement_ratio")
+    v = vehicle.build(kind, mesh, spec, {"cfd": ext, "cfd_aoa": inc})
+    assert all(c[3] == INF for c in v.drag.values()) and v.limits["aoa_gci"] == INF and v.limits["lift_gci"] == INF
+    for bad in (None, "2", True, float("nan"), float("inf")):
+        assert vehicle.grid_index(dict(refinement_ratio=bad), 0.05) == INF
+    assert vehicle.grid_index(dict(refinement_ratio=1.3), 0.05) == 0.05 and vehicle.grid_index(dict(refinement_ratio=1.3), None) == INF
+
+
+def test_rule_b_only_the_study_without_a_ratio_is_named():
+    """An incidence study without its ratio beside an on-axis study with one: still no index, still the cause named."""
+    kind, mesh, spec, ext = quad()
+    inc = dict(incidence(coarse=1.02), rho=ext["rho"], speed=ext["speed"])
+    inc.pop("refinement_ratio")
+    assert "run its setup again" in hangar.grid_warning({"cfd": ext, "cfd_aoa": inc})
+    inc["refinement_ratio"] = 1.25
+    assert hangar.grid_warning({"cfd": ext, "cfd_aoa": inc}) is None
+
+
+# ---------------------------------------------------------------------------------------------------------- surprise 2: the incidence study's mesh is kept
+def test_s2_a_new_incidence_study_keeps_its_cell_count_and_mesh_check(tmp_path, monkeypatch):
+    """Through `hangar.run` (BEM and FEA skipped, the two CFD studies stood in for by results of their shape). Before: `mesh` became the string "full"."""
+    s = geom.SAMPLES["torpedo"]
+    s["make"]().export(tmp_path / "mesh.stl")
+    (tmp_path / "spec.json").write_text(json.dumps(dict(s["spec"], kind="uuv")))
+    ext = dict(json.loads((REAL / "torpedo.external.json").read_text()), refinement_ratio=1.43)
+    inc = dict(incidence(coarse=1.02), rho=ext["rho"], speed=ext["speed"], L=ext["L"], mesh=dict(cells=123456, failed_checks=2))
+    monkeypatch.setattr(cfd, "cached", lambda key, stl, log, compute: compute())
+    monkeypatch.setattr(cfd, "characterize_external", lambda *a, **k: json.loads(json.dumps(ext)))
+    monkeypatch.setattr(cfd, "characterize_incidence", lambda *a, **k: json.loads(json.dumps(inc)))
+    res = hangar.run(tmp_path, skip=("bem", "fea"))
+    assert "errors" not in res
+    aoa = json.loads((tmp_path / "result.json").read_text())["hangar"]["cfd_aoa"]
+    assert aoa["mesh"] == dict(cells=123456, failed_checks=2) and aoa["part"] == "full"
+
+
+def test_s2_build_reads_part_and_the_old_mesh_string_alike():
+    """`part` == "hull" takes the hull's own spheroid added mass for the Munk term; a stored result has the same string in `mesh`."""
+    kind, mesh, spec, ext = quad()
+    base = dict(incidence(coarse=1.02), rho=ext["rho"], speed=ext["speed"])
+    new = vehicle.build(kind, mesh, spec, {"cfd": ext, "cfd_aoa": dict(base, part="hull", mesh=dict(cells=1, failed_checks=0))})
+    old = vehicle.build(kind, mesh, spec, {"cfd": ext, "cfd_aoa": dict(base, mesh="hull")})
+    full = vehicle.build(kind, mesh, spec, {"cfd": ext, "cfd_aoa": dict(base, part="full")})
+    km = lambda v: v.cross[1][2]                                                     # noqa: E731  (the yaw-moment table, which holds the Munk term)
+    assert np.array_equal(km(new), km(old)) and not np.array_equal(km(new), km(full))

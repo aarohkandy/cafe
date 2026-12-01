@@ -223,7 +223,7 @@ CFD = dict(sources=dict(drag="cfd"))
 def test_any_untrusted_index_among_the_directions_gives_the_estimates_spread_exactly_and_the_hangar_says_so(gcis):
     """Before: a negative index went through `hypot` as its magnitude (-0.2 gave 0.224) and, in `worst_gci`, hid behind a larger one."""
     assert mission.drag_sigma(fake(drag=gcis, **CFD)) == EST
-    res = dict(cfd=dict(dirs={f"d{i}": dict(gci=g) for i, g in enumerate(gcis)}))
+    res = dict(cfd=dict(dirs={f"d{i}": dict(gci=g) for i, g in enumerate(gcis)}, refinement_ratio=1.3))      # stored its ratio (rule (b))
     assert "the spread of an estimate" in hangar.grid_warning(res)                                # whenever the estimate's spread is taken, the hangar says so
 
 
@@ -238,7 +238,7 @@ def test_the_branch_leaves_the_trusted_numbers_as_they_were():
         assert mission.drag_sigma(fake(drag=[g], **CFD)) == pytest.approx(min(math.hypot(0.10, g), EST))
     assert mission.drag_sigma(fake(drag=[], **CFD)) == pytest.approx(0.10) and mission.drag_sigma(fake()) == EST                   # no study: an estimate
     assert mission.drag_sigma(fake(drag=[0.3], **CFD)) == EST                                              # trusted at the bound: no warning
-    assert hangar.grid_warning(dict(cfd=dict(dirs={"x": dict(gci=0.3)}))) is None
+    assert hangar.grid_warning(dict(cfd=dict(dirs={"x": dict(gci=0.3)}, refinement_ratio=1.3))) is None
 
 
 # ---------------------------------------------------------------------------------------------------------------------- item 6: a quantity that does not vary

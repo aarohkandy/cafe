@@ -44,7 +44,7 @@ def test_a_numpy_nan_or_inf_item_is_still_refused(bad):
 def wigley(resistances):
     kind, mesh, spec = sample("wigley")
     speeds = {f"{u}": dict(resistance=r, gci=0.02) for u, r in resistances.items()}
-    return kind, mesh, spec, {"fs": dict(speeds=speeds)}
+    return kind, mesh, spec, {"fs": dict(speeds=speeds, refinement_ratio=1.3)}          # stored its ratio (rule (b))
 
 
 @pytest.mark.parametrize("bad", [None, NAN, INF, -INF, 10 ** 400, True, "7.5"], ids=["null", "nan", "inf", "-inf", "10**400", "true", "numeral"])
