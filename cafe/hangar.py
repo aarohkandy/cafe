@@ -162,6 +162,10 @@ def fea_cases(kind, m_flu, spec, veh, parts, work):
     fields = {}
     work = pathlib.Path(work)
 
+    if kind in ("uuv", "usv") and structure == "solid":      # the pressure cases need a shell (fea.solve refuses a pressure load on a solid)
+        raise ValueError("a solid part is not checked against pressure, so the depth limit and the slamming check are not applied: "
+                         "build the hull as a hollow shell to check it")
+
     def run(key, part, struct, **kw):
         r = fea.solve(part, struct, mat, t if struct == "shell" else None, workdir=work / key, **kw)
         fields[key] = r.get("field")
@@ -224,6 +228,12 @@ def fea_cases(kind, m_flu, spec, veh, parts, work):
             r0, r1 = _ends(arm)
             axis = (r1 - r0) / np.linalg.norm(r1 - r0)
             root = lambda nd: (nd - r0) @ axis <= 0.02 * np.linalg.norm(r1 - r0)
+            body = parts.get("body")
+            if body is not None and ((arm.vertices >= body.bounds[0]) & (arm.vertices <= body.bounds[1])).all(1).any():
+                # the arm is clamped where it leaves the body: the length inside the body is not part of the cantilever (C-6); the arm ending
+                # in the body box is what makes this the right clamp, so a body that does not touch it keeps the 2 % rule above
+                lo, hi = body.bounds
+                root = lambda nd: ((nd >= lo) & (nd <= hi)).all(1)
             r = run("arm", arm, "shell", fixed=root, point_loads=[(r1, [0, 0, acts[0].tmax], 0.006)],
                     h=max(min(arm.extents) / 3, 0.002))
             out["cases"].append(_case("Arm at full thrust", f"{acts[0].tmax:.1f} N at the motor, arm as a {t * 1e3:.1f} mm wall tube, clamped at the body",

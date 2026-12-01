@@ -269,7 +269,7 @@ def solve(m: Any, structure: str, material: Any, thickness: Any = None, pressure
     """
     m           trimesh in body frame, metres
     structure   "shell" (needs thickness [m]) or "solid"
-    pressure    f(centres[N,3], outward_normals[N,3]) -> Pa, positive pushes inward (shells only)
+    pressure    f(centres[N,3], outward_normals[N,3]) -> Pa, positive pushes inward (shells only: a ValueError for a solid)
     point_loads [(position[3], force[3] N, footprint radius m)] spread over nearby surface nodes
     steps       subset of ("static", "buckle", "modes")
     fixed       f(nodes[N,3]) -> bool mask of clamped nodes (a wing root, an arm at the body, lifting
@@ -288,6 +288,9 @@ def solve(m: Any, structure: str, material: Any, thickness: Any = None, pressure
     mid-surface and grown outward (inner skins of a knife-edge stem collide otherwise). The offset used is
     reported, because a wall moved outward changes the section."""
     # refused before gmsh runs (minutes on a large hull), never as a TypeError from the f-string that writes the section, or as a load that is dropped
+    if pressure is not None and structure != "shell":
+        raise ValueError("a pressure load needs a shell: a solid part is solved without it (the load would be dropped and the stress read 0), so a solid "
+                         "part is not checked against pressure")
     if structure == "shell" and not _positive_finite(thickness):
         raise ValueError(f"a shell needs a wall thickness: a finite number of metres above 0, not {thickness!r}")
     if body_accel is not None and fixed is None:
