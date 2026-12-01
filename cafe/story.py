@@ -128,7 +128,7 @@ def events(track, legs, kind, battery_wh, reserve, fail="", max_s=None):
         if first and first is not r0:
             add(first, "depth", "Dives below 2 m")
         z, r = min(deep, key=lambda x: x[0])
-        if -z > 2.0:                      # also for a sub that starts below 2 m
+        if -z > 2.0 and r is not r0:      # also for a sub that starts below 2 m; not for one that never goes below where it starts (the start line says that depth)
             add(r, "depth", f"Deepest point: {-z:.1f} m below the surface")
 
     marks = [(f, f"Battery down to {f:.0%}") for f in LEVELS if f > reserve]

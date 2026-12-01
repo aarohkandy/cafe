@@ -130,7 +130,8 @@ class Sim:
         if k == "uav":
             w = np.column_stack([e["wind_ne"], [[0.0]]])
             sp = float(np.linalg.norm(w))
-            g = self.gust.step(dt_s, -st.p[:, 2], np.hypot(*e["wind10_ne"].T) * 0.95, np.array([sp]))[0]
+            air = np.linalg.norm(dyn.bmv(dyn.quat_to_R(st.q), st.v) - w, axis=1)      # Dryden's L / V wants the airspeed, not the wind (as mission.World.tick)
+            g = self.gust.step(dt_s, -st.p[:, 2], np.hypot(*e["wind10_ne"].T) * 0.95, air)[0]
             flow = w + np.array([[0, 0, -g[2]]]) + g[0] * w / max(sp, 1e-6)
         else:
             flow[:, :2] = e["current_ne"]

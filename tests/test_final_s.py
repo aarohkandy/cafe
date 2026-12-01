@@ -207,6 +207,13 @@ def test_a6_a_sub_that_starts_below_2_m_gets_its_deepest_point():
     assert dep == [(20.0, "Deepest point: 170.0 m below the surface")]
 
 
+def test_a6_a_sub_that_never_goes_below_its_start_gets_no_deepest_point():
+    """The lead's follow-up to A-6: a sub that holds at its 20 m start read "Deepest point: 20.0 m" at t = 0, beside a start line that says the same depth."""
+    tr = [row(0, z=-20.0), row(10, z=-20.0), row(20, z=-12.0)]
+    ev = story.events(tr, [dict(type="hold", minutes=1)], "uuv", 100.0, 0.15)
+    assert [e for e in ev if e["kind"] == "depth"] == [] and "20 m below the surface" in ev[0]["text"]
+
+
 def test_a6_a_sub_that_stays_shallow_gets_no_depth_line():
     tr = [row(0, z=-0.5), row(10, z=-1.5)]
     assert "depth" not in [e["kind"] for e in story.events(tr, [dict(type="hold", minutes=1)], "uuv", 100.0, 0.15)]
@@ -333,3 +340,11 @@ def test_b8_the_seafloor_is_the_last_wet_level(monkeypatch):
                                                              lon=np.array([265.0, 265.1, 265.2]), u=u, v=u.copy()))
     fl = ocean.currents(dt.datetime(2023, 3, 7), 1.0, (9.9, 10.1), (-95.0, -94.8))["floor"]
     assert fl[0, 0] == 10.0 and np.isnan(fl[0, 1]) and fl[0, 2] == 0.0, fl
+
+
+def test_b7_the_firmware_bridge_gives_the_gust_process_the_airspeed_too():
+    """The same mistake in `cafe/emulator.py` (batch S's sibling, made by the lead): `Sim.step` handed `Gusts.step` the wind speed. A text pin: a `Sim` needs
+    the weather files."""
+    from cafe import emulator
+    src = inspect.getsource(emulator.Sim.step)
+    assert "np.array([sp]))" not in src and "0.95, air)" in src and "dyn.bmv(dyn.quat_to_R(st.q), st.v) - w" in src
