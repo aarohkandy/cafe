@@ -3,9 +3,11 @@
 Body frame everywhere: x forward, y left, z up, metres, origin at the bbox centre
 (for a boat, z=0 is the keel so drafts read naturally).
 """
-import io, json, pathlib, subprocess, tempfile
+import io, os, pathlib, subprocess, tempfile
 import numpy as np
 import trimesh
+
+from cafe.pm.jsonio import load_json   # stdlib only, as in app.py: reads a glTF's JSON with the repository's one reader
 
 RHO_SEA = 1025.0
 G = 9.81
@@ -14,7 +16,17 @@ _AX = {"+x": [1, 0, 0], "-x": [-1, 0, 0], "+y": [0, 1, 0], "-y": [0, -1, 0], "+z
 
 
 CAD_TIMEOUT_S = 300           # a STEP file that OpenCASCADE cannot mesh in this time is refused, not waited for
+MAX_MODEL_BYTES = 200 * 1024 * 1024    # the most a model file may hold when it is read: an upload's cap, and the same for the mesh gmsh writes from a CAD file
 CAD = (".step", ".stp", ".iges", ".igs", ".brep")
+
+
+def _tail(err, *known):
+    """The last lines of a tool's error as one short sentence with no directory of this server in it: each known path is replaced by its file name, and any
+    other word that holds a path separator is dropped."""
+    for k in known:
+        err = err.replace(str(k), pathlib.Path(k).name)
+    lines = [" ".join(w for w in l.split() if os.sep not in w)[:120] for l in err.strip().splitlines()[-3:]]
+    return " | ".join(l for l in lines if l)
 
 
 def _gmsh(src, out):
@@ -32,8 +44,7 @@ gmsh.option.setNumber('Mesh.MeshSizeFromCurvature', 24); gmsh.model.mesh.generat
     except subprocess.TimeoutExpired:
         raise ValueError(f"{src.name}: gmsh took longer than {CAD_TIMEOUT_S} s to mesh it; simplify the model or export an STL")
     except subprocess.CalledProcessError as e:
-        tail = " | ".join(l.strip() for l in (e.stderr or "").strip().splitlines()[-3:]).replace(str(src), src.name)
-        raise ValueError(f"{src.name}: gmsh could not read it ({tail or 'no message'})")
+        raise ValueError(f"{src.name}: gmsh could not read it ({_tail(e.stderr or '', src, out, out.parent, src.parent) or 'no message'})")
 
 
 def _read(path):
@@ -46,14 +57,16 @@ def _read(path):
         if p.suffix.lower() in CAD:
             src = pathlib.Path(tmp) / "m.stl"
             _gmsh(p, src)
-        raw = src.read_bytes()
+        if src.stat().st_size > MAX_MODEL_BYTES:           # an upload is capped at its route; the mesh gmsh writes from a CAD file is not
+            raise ValueError(f"{p.name}: the model is {src.stat().st_size / 1e6:.0f} MB as triangles, over the {MAX_MODEL_BYTES // (1 << 20)} MB the server reads; simplify it")
+        raw = src.read_bytes()           # kept as bytes, once (BytesIO shares them): a file handle gives trimesh a resolver again, from the handle's name
     kind = src.suffix.lower().lstrip(".")
     if kind == "gltf":
         try:
-            bufs = json.loads(raw).get("buffers", [])
-        except ValueError:
-            bufs = []                                                 # trimesh says what is wrong with it
-        for b in bufs:
+            bufs = load_json(raw).get("buffers", [])
+        except (ValueError, AttributeError):                          # not JSON, or JSON that is no object: trimesh says what is wrong with it
+            bufs = []
+        for b in bufs if isinstance(bufs, list) else []:
             if isinstance(b, dict) and "uri" in b and not str(b["uri"]).startswith("data:"):
                 raise ValueError(f"{p.name}: the glTF reads its data from another file ({str(b['uri'])[:60]!r}); a single upload can't carry it. Export a .glb")
     m = trimesh.load(io.BytesIO(raw), file_type=kind, force="mesh")

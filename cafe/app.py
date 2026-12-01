@@ -171,7 +171,8 @@ def clean_spec(s, need):
     return out
 
 
-MAX_UPLOAD = 200 * 1024 * 1024        # bytes of an uploaded model; a larger file is a 413
+MAX_UPLOAD = geom.MAX_MODEL_BYTES     # bytes of an uploaded model (200 MB); a larger file is a 413
+PARSING = threading.Semaphore(2)      # at most two models are parsed at once: each is held in memory whole, and the box has 32 GB for everything
 
 
 def _save_upload(f, dest):
@@ -206,13 +207,14 @@ def create_design(mesh: UploadFile = File(...), spec: str = Form(...)):
     shown = pathlib.Path(mesh.filename or "model").name[:80]        # what the user called it, never the server's path
     try:
         _save_upload(mesh.file, raw)
-        m = geom.load(raw, s.get("units", "auto"), s.get("forward", "+x"), s.get("up", "+z"), s["kind"])
+        with PARSING:
+            m = geom.load(raw, s.get("units", "auto"), s.get("forward", "+x"), s.get("up", "+z"), s["kind"])
     except HTTPException:
         shutil.rmtree(d, ignore_errors=True)
         raise
     except Exception as e:
         shutil.rmtree(d, ignore_errors=True)
-        raise HTTPException(400, f"couldn't read {shown}: {str(e).removeprefix(raw.name + ': ')}")
+        raise HTTPException(400, f"couldn't read {shown}: {str(e).removeprefix(raw.name + ': ').replace(raw.name, shown)}")
     if not s.get("mass"):                               # subs and gliders are trimmed neutral
         if not m.is_watertight:
             shutil.rmtree(d)

@@ -70,6 +70,15 @@ def test_d1_a_gltf_buffer_that_names_another_file_is_refused(up, uri):
         geom._read(p)
 
 
+@pytest.mark.parametrize("text", ["[1, 2]", "{\"buffers\": 5}", "not json", "{\"buffers\": [5, null]}"])
+def test_d1_a_gltf_that_is_not_the_shape_the_check_reads_is_left_to_trimesh_to_refuse(up, text):
+    p = up / "up" / "upload.gltf"
+    p.write_text(text)
+    with pytest.raises(Exception) as e:
+        geom._read(p)
+    assert "reads its data from another file" not in str(e.value) and not isinstance(e.value, (AttributeError, KeyError))
+
+
 def test_d1_trimesh_is_given_bytes_never_a_path(up, monkeypatch):
     """The property itself, whatever the trimesh version: a path gives trimesh a resolver on the folder; bytes give it none (an OBJ's mtllib is never opened)."""
     seen = []
@@ -125,18 +134,80 @@ def test_d3_a_cad_file_that_gmsh_cannot_mesh_in_time_is_a_clear_refusal(tmp_path
         geom._read(src)
 
 
+def gmsh_paths(cmd):
+    """The input and output paths a fake gmsh run was given (they are in the program text, as the real ones are)."""
+    code = cmd[2]
+    return pathlib.Path(code.split("importShapes(")[1].split(")")[0].strip("'")), pathlib.Path(code.split("gmsh.write(")[1].rstrip(")").strip("'"))
+
+
 def test_d9_a_cad_failure_carries_gmsh_s_last_lines_and_no_server_path(tmp_path, monkeypatch):
-    src = tmp_path / "upload.step"
+    """Before: a CalledProcessError whose text is the whole inline program. Follow-up 11: gmsh's own words can name the input, the temporary output and other
+    paths of the server; no directory of it may reach the reply."""
+    src = tmp_path / "designs" / "x-1" / "upload.step"
+    src.parent.mkdir(parents=True)
     src.write_text("x")
-    err = f"Traceback (most recent call last):\n  File \"<string>\", line 3\nException: Could not import {src}: no solids in the file\n"
+    seen = []
 
     def bad(cmd, **kw):
+        i, out = gmsh_paths(cmd)
+        seen.append(out)
+        err = ("Traceback (most recent call last):\n  File \"<string>\", line 3\n"
+               f"Exception: Could not import {i}: no solids in the file; wrote nothing to {out}; plugin /opt/gmsh/lib/occ.so failed ({i.parent}/..) " + "z" * 600 + "\n")
         raise subprocess.CalledProcessError(1, cmd, "", err)
 
     monkeypatch.setattr(subprocess, "run", bad)
     with pytest.raises(ValueError) as e:
         geom._read(src)
-    assert "no solids in the file" in str(e.value) and str(tmp_path) not in str(e.value) and "import gmsh" not in str(e.value)
+    msg = str(e.value)
+    assert "no solids in the file" in msg and "import gmsh" not in msg
+    assert str(tmp_path) not in msg and str(seen[0].parent) not in msg and "/opt/gmsh" not in msg and "/" not in msg.split("gmsh could not read it")[1]
+    assert len(msg) < 450
+
+
+def test_d3_a_cad_mesh_over_the_size_cap_is_refused_before_it_is_read(tmp_path, monkeypatch):
+    """Follow-up 10a: the upload cap says nothing of the STL gmsh writes from a small STEP file."""
+    app()                                                    # the route module reads the cap when it is imported: import it before the cap is lowered
+    monkeypatch.setattr(geom, "MAX_MODEL_BYTES", 2 << 20)
+
+    def fake_run(cmd, **kw):
+        gmsh_paths(cmd)[1].write_bytes(b"x" * ((2 << 20) + 1))
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(trimesh, "load", lambda *a, **k: pytest.fail("a model over the cap was parsed"))
+    src = tmp_path / "upload.step"
+    src.write_text("x")
+    with pytest.raises(ValueError, match=r"upload\.step: the model is 2 MB as triangles, over the 2 MB the server reads"):
+        geom._read(src)
+    assert app().MAX_UPLOAD == 200 * 1024 * 1024
+
+
+def test_d3_at_most_two_models_are_parsed_at_once(designs, tmp_path, monkeypatch):
+    """Follow-up 10b: `create_design` runs in the thread pool, and each parse holds its file in memory."""
+    now, peak, lock, release = [0], [0], threading.Lock(), threading.Event()
+    real = geom.load
+
+    def slow(*args, **kw):
+        with lock:
+            now[0] += 1
+            peak[0] = max(peak[0], now[0])
+        release.wait(5)
+        with lock:
+            now[0] -= 1
+        return real(*args, **kw)
+
+    monkeypatch.setattr(geom, "load", slow)
+    stl = trimesh.creation.capsule(1.0, 0.1).export(file_type="stl")
+    out = []
+    threads = [threading.Thread(target=lambda: out.append(designs.create_design(upload(stl), SPEC)["status"])) for _ in range(6)]
+    for t in threads:
+        t.start()
+    time.sleep(0.5)
+    assert peak[0] == 2                                      # two are inside; four wait for them
+    release.set()
+    for t in threads:
+        t.join(30)
+    assert peak[0] == 2 and out == ["queued"] * 6
 
 
 # ---------------------------------------------------------------------------------------------------------- D-3, D-9: the upload route
@@ -158,7 +229,7 @@ def test_d3_create_design_is_a_plain_def_so_it_runs_in_the_thread_pool():
     """Before: an `async def`, which FastAPI runs on the event loop itself, so every other request waited for the parse."""
     a = app()
     assert not inspect.iscoroutinefunction(a.create_design)
-    assert not [r.path for r in a.app.routes if hasattr(r, "endpoint") and inspect.iscoroutinefunction(r.endpoint)], "a blocking route on the event loop"
+    assert not [r.path for r in a.app.routes if getattr(getattr(r, "endpoint", None), "__module__", "") == "cafe.app" and inspect.iscoroutinefunction(r.endpoint)], "a blocking route on the event loop"
 
 
 def test_d3_a_model_is_stored_and_characterization_queued(designs, tmp_path):
@@ -182,11 +253,13 @@ def test_d9_an_unreadable_model_names_the_uploaded_file_and_not_the_server_path(
 
 def test_d9_a_cad_failure_says_what_gmsh_said(designs, tmp_path, monkeypatch):
     def bad(cmd, **kw):
-        raise subprocess.CalledProcessError(1, cmd, "", "Exception: surface 7 has no area\n")
+        i, out = gmsh_paths(cmd)
+        raise subprocess.CalledProcessError(1, cmd, "", f"Exception: surface 7 has no area in {i} (see {out})\n")
 
     monkeypatch.setattr(subprocess, "run", bad)
     detail = refused(designs.create_design, upload(b"ISO-10303", "part.step"), SPEC)
     assert "part.step" in detail and "surface 7 has no area" in detail and "upload.step" not in detail and list(tmp_path.iterdir()) == []
+    assert str(tmp_path) not in detail and "tmp" not in detail.replace("temporary", "")
 
 
 # ---------------------------------------------------------------------------------------------------------- D-4: re-run, delete and the worker
@@ -593,6 +666,7 @@ def test_d10_a_sample_design_half_made_by_a_restart_is_rebuilt_at_the_next_start
 def test_d10_a_sample_is_built_beside_the_designs_and_renamed_into_place(tmp_path):
     a = app()
     d = tmp_path / "designs" / "sample-x"
+    d.parent.mkdir()                                          # `_startup` makes the folder before the samples
     seen = []
 
     def build(t):
@@ -609,6 +683,7 @@ def test_d10_a_sample_is_built_beside_the_designs_and_renamed_into_place(tmp_pat
 def test_d10_a_build_that_dies_leaves_nothing_in_the_designs_folder(tmp_path):
     a = app()
     d = tmp_path / "designs" / "sample-x"
+    d.parent.mkdir()
 
     def build(t):
         t.mkdir(parents=True)
