@@ -140,6 +140,7 @@ class Dynamics:
                 # (Martin & Salaun 2010 and follow-ups); body CFD cannot see this force.
                 vperp = v_r[:, None, :] - va[..., None] * self.a_dir[P]
                 F[:, P] -= ROTOR_DRAG * np.abs(T)[..., None] * vperp
+            self._fprop = F[:, P].sum(1)          # the propellers' part of the force (a quad's rotor drag included), for the telemetry
             # reaction torque: a CCW (spin +1) rotor pushes the body the other way about its thrust axis
             self._q = (self.a_spin[P] * Q * np.sign(u[:, P]))[..., None] * self.a_dir[P]
         if self.a_fin.any():
@@ -235,6 +236,7 @@ class Dynamics:
         wind_ned (for boats), rho_air."""
         veh, B = self.veh, self.B
         R = quat_to_R(st.q)
+        self._fprop = np.zeros((B, 3))       # actuator_forces sets it when there are propellers
         # actuator lag (exact first-order), dead vehicles get nothing
         cmd = np.where(st.alive[:, None], cmd, 0.0)
         cmd = np.where(self.a_passive, 0.0, cmd)
@@ -331,4 +333,4 @@ class Dynamics:
         if veh.kind == "uav":
             st.alive &= st.p[:, 2] < 0.0          # touched the sea surface (z down)
         st.t += dt
-        return dict(power=total_w, wet=wet, v_r=v_r, forces=dict(thrust=Fa, drag=Fd, fluid=fluid, wind=wind_f, weight=weight))
+        return dict(power=total_w, wet=wet, v_r=v_r, forces=dict(thrust=self._fprop, surf=Fa - self._fprop, drag=Fd, fluid=fluid, wind=wind_f, weight=weight))

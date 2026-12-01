@@ -8,6 +8,11 @@ FULL = 0.98                         # throttle at or above this is "full power" 
 FULL_FOR_S = 10.0                   # ...for this long before it is called a limit
 MAX_LIMIT_PAIRS = 3
 PEAK_KEYS = ("thrust_n", "drag_n", "g", "roll_deg", "speed_mps", "power_w")
+# Every failure reason `mission._limits` can set (by its start) and whether it ends the run: a robot that capsizes, runs aground, empties its battery
+# or (a quad) hits the water is dead; one that goes below its rated or collapse depth, touches the seafloor or is statically unstable carries on.
+# tests/test_final_s.py reads the reasons from `_limits` and fails on one that is not here.
+REASONS = (("capsized", True), ("ran aground", True), ("battery empty", True), ("hit the water", True),
+           ("went below rated depth", False), ("went below predicted collapse depth", False), ("hit the seafloor", False), ("statically unstable", False))
 
 
 # The first seconds of a run are the simulation settling from its starting pose (a boat set down on a wave, rotors spinning up),
@@ -103,10 +108,10 @@ def events(track, legs, kind, battery_wh, reserve, fail="", max_s=None):
 
     down = -r0["z"][0] if kind == "uuv" else 0.0
     add(r0, "start", f"Starts at {r0['lat'][0]:.5f}, {r0['lon'][0]:.5f}" + (f", {down:.0f} m below the surface" if down > 2.0 else ""))
-    cur, finished_at = r0["leg"][0], None
-    if cur < len(legs):
-        add(r0, "leg", start_text(cur, r0))
-    for row in track[1:]:
+    cur, finished_at = 0, None
+    if legs:
+        add(r0, "leg", start_text(0, r0))
+    for row in track:                     # from the first row: a leg can end in the first tick, before the first record (a goto "start")
         L = row["leg"][0]
         if L > cur:
             for i in range(cur, min(L, len(legs))):
@@ -122,7 +127,8 @@ def events(track, legs, kind, battery_wh, reserve, fail="", max_s=None):
         first = next((r for z, r in deep if -z > 2.0), None)
         if first and first is not r0:
             add(first, "depth", "Dives below 2 m")
-            z, r = min(deep, key=lambda x: x[0])
+        z, r = min(deep, key=lambda x: x[0])
+        if -z > 2.0:                      # also for a sub that starts below 2 m
             add(r, "depth", f"Deepest point: {-z:.1f} m below the surface")
 
     marks = [(f, f"Battery down to {f:.0%}") for f in LEVELS if f > reserve]
@@ -135,7 +141,7 @@ def events(track, legs, kind, battery_wh, reserve, fail="", max_s=None):
     if any("thr" in r for r in track):
         runs, a = [], None                              # [start row, end row or None] of each stretch at full throttle
         for r in track:
-            full = r.get("thr", 0) >= FULL
+            full = (r.get("thr") or 0) >= FULL         # null: no propeller (a glider)
             if full and a is None:
                 a = r
             if not full and a is not None:
@@ -144,9 +150,9 @@ def events(track, legs, kind, battery_wh, reserve, fail="", max_s=None):
             runs.append((a, None))
         runs = [(s, e) for s, e in runs if ((e or rl)["t"] - s["t"]) >= FULL_FOR_S]
         for s, e in runs[:MAX_LIMIT_PAIRS]:
-            add(s, "limit", "Motors at full power: it cannot go faster here")
+            add(s, "limit", "A motor is at full power")
             if e:
-                add(e, "limit", "Motors ease off full power")
+                add(e, "limit", "No motor is at full power any more")
         if len(runs) > MAX_LIMIT_PAIRS:
             add(runs[MAX_LIMIT_PAIRS][0], "limit", f"{len(runs) - MAX_LIMIT_PAIRS} more stretches at full power")
 
@@ -163,7 +169,9 @@ def events(track, legs, kind, battery_wh, reserve, fail="", max_s=None):
                 add(by_t[v["t"]], "peak", f"Strongest {k[:-4]} met: {v['v']:.2f} m/s")
 
     if fail:
-        add(next((r for r in track if r.get("stop")), rl), "fail", f"Stopped: {fail}")      # `stop` marks the row it happened; an old track has none: its last row
+        ends = next((e for why, e in REASONS if fail.startswith(why)), None)
+        text = f"Stopped: {fail}" if ends else f"Fails here: {fail}. It carries on." if ends is False else f"Fails here: {fail}"
+        add(next((r for r in track if r.get("stop")), rl), "fail", text)      # `stop` marks the row it happened; an old track has none: its last row
     if finished_at is not None:
         b = left(finished_at)
         add(finished_at, "end", f"Finished {'its one leg' if len(legs) == 1 else f'all {len(legs)} legs'} after {_dur(finished_at['t'])}" + (f"; battery {b:.0%} left" if b is not None else ""))
@@ -175,7 +183,7 @@ def events(track, legs, kind, battery_wh, reserve, fail="", max_s=None):
 
 AXES = "xyz"
 COLUMNS = (["t_s", "lat", "lon", "z_m", "roll_deg", "pitch_deg", "yaw_deg", "speed_mps", "speed_through_fluid_mps", "power_w", "energy_used_wh",
-            "battery_left_frac", "g", "throttle"] + [f"{n}_{a}_n" for n in ("thrust", "drag", "fluid", "windforce") for a in AXES] +
+            "battery_left_frac", "g", "throttle"] + [f"{n}_{a}_n" for n in ("thrust", "drag", "surfaces", "fluid", "windforce") for a in AXES] +
            ["wind_n_mps", "wind_e_mps", "current_n_mps", "current_e_mps", "leg"])
 
 
@@ -185,7 +193,7 @@ def rows(track, battery_wh):
     for r in track:
         s0 = lambda k: r[k][0] if r.get(k) else None
         f = r.get("f") or {}
-        forces = [x for n in ("thrust", "drag", "fluid", "wind") for x in (f.get(n) or [None] * 3)]
+        forces = [x for n in ("thrust", "drag", "surf", "fluid", "wind") for x in (f.get(n) or [None] * 3)]
         wh = s0("wh")
         out.append([r["t"], s0("lat"), s0("lon"), s0("z"), s0("roll"), s0("pitch"), s0("yaw"), r.get("spd"), r.get("spd_w"), r.get("pw"), wh,
                     None if wh is None or not battery_wh else round(1 - wh / battery_wh, 4), r.get("g"), r.get("thr"), *forces,

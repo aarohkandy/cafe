@@ -503,15 +503,24 @@ def get_mission(mid: str):
 SOFT = ("ran out of time", "under ", "hold error", "follow error", "seas over")     # nominal_reason texts that are not a mid-run stop
 
 
+def _robot(r, spec):
+    """(kind, usable battery Wh) of a robot in a run: what the result stores (runs from 2026-12-01 on), else the design's spec.json as it is now (an
+    older run; empty if the design was deleted)."""
+    if "kind" in r and "battery_wh" in r:
+        return r["kind"], r["battery_wh"]
+    ds = _read(DESIGNS / spec["design"] / "spec.json", {}) if isinstance(spec.get("design"), str) and ID_OK.match(spec["design"]) else {}
+    return r.get("kind") or ds.get("kind", ""), r.get("battery_wh") or ds.get("battery_wh")
+
+
 def _add_story(mission, result):
     """A run made before the story existed gets its timeline from the stored track and legs (the stored file is not rewritten)."""
     for spec in (mission or {}).get("drones", []):
         r = ((result or {}).get("drones") or {}).get(spec.get("id"))
         if not isinstance(r, dict) or "events" in r or not r.get("track"):
             continue
-        ds = _read(DESIGNS / spec["design"] / "spec.json", {}) if isinstance(spec.get("design"), str) and ID_OK.match(spec["design"]) else {}
+        kind, wh = _robot(r, spec)
         why = r.get("nominal_reason") or ""
-        r["events"] = story.events(r["track"], spec["legs"], ds.get("kind", ""), ds.get("battery_wh"), mission.get("reserve", 0.15),
+        r["events"] = story.events(r["track"], spec["legs"], kind, wh, mission.get("reserve", 0.15),
                                    "" if why.startswith(SOFT) else why, mission.get("max_hours", 6) * 3600)
         r["peaks"] = story.peaks(r["track"])
 
@@ -541,8 +550,7 @@ def drone_csv(mid: str, did: str):
     spec = next((x for x in mission.get("drones", []) if x.get("id") == did), None)
     if not ID_OK.match(did) or not isinstance(r, dict) or not spec:
         raise HTTPException(404, "no such drone in this mission")
-    ds = _read(DESIGNS / spec["design"] / "spec.json", {}) if ID_OK.match(str(spec.get("design"))) else {}
-    return _csv(f"{mid}-{did}.csv", story.COLUMNS, story.rows(r.get("track") or [], ds.get("battery_wh")))
+    return _csv(f"{mid}-{did}.csv", story.COLUMNS, story.rows(r.get("track") or [], _robot(r, spec)[1]))
 
 
 @app.get("/api/missions/{mid}/events.csv")
