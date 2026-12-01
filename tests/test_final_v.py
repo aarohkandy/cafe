@@ -71,12 +71,16 @@ def test_d1_a_gltf_buffer_that_names_another_file_is_refused(up, uri):
 
 
 @pytest.mark.parametrize("text", ["[1, 2]", "{\"buffers\": 5}", "not json", "{\"buffers\": [5, null]}"])
-def test_d1_a_gltf_that_is_not_the_shape_the_check_reads_is_left_to_trimesh_to_refuse(up, text):
+def test_d1_a_gltf_that_is_not_the_shape_the_check_reads_is_left_to_trimesh_to_refuse(up, text, monkeypatch):
+    """The check reads `buffers[*].uri`; a file of another shape must reach trimesh (which says what is wrong with it), not die in the check."""
+    class Reached(Exception):
+        pass
+
+    monkeypatch.setattr(trimesh, "load", lambda *a, **k: (_ for _ in ()).throw(Reached()))
     p = up / "up" / "upload.gltf"
     p.write_text(text)
-    with pytest.raises(Exception) as e:
+    with pytest.raises(Reached):
         geom._read(p)
-    assert "reads its data from another file" not in str(e.value) and not isinstance(e.value, (AttributeError, KeyError))
 
 
 def test_d1_trimesh_is_given_bytes_never_a_path(up, monkeypatch):
