@@ -41,7 +41,8 @@ TRI = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], np.float32).tobytes()
 
 
 def gltf(uri):
-    return {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}], "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+    return {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
             "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]}],
             "bufferViews": [{"buffer": 0, "byteLength": 36}], "buffers": [{"uri": uri, "byteLength": 36}]}
 
@@ -84,7 +85,8 @@ def test_d1_a_gltf_that_is_not_the_shape_the_check_reads_is_left_to_trimesh_to_r
 
 
 def test_d1_trimesh_is_given_bytes_never_a_path(up, monkeypatch):
-    """The property itself, whatever the trimesh version: a path gives trimesh a resolver on the folder; bytes give it none (an OBJ's mtllib is never opened)."""
+    """The property itself, whatever the trimesh version: a path gives trimesh a resolver on the folder; bytes give it none
+    (an OBJ's mtllib is never opened)."""
     seen = []
     real = trimesh.load
     monkeypatch.setattr(trimesh, "load", lambda f, **kw: (seen.append(f), real(f, **kw))[1])
@@ -156,7 +158,8 @@ def test_d9_a_cad_failure_carries_gmsh_s_last_lines_and_no_server_path(tmp_path,
         i, out = gmsh_paths(cmd)
         seen.append(out)
         err = ("Traceback (most recent call last):\n  File \"<string>\", line 3\n"
-               f"Exception: Could not import {i}: no solids in the file; wrote nothing to {out}; plugin /opt/gmsh/lib/occ.so failed ({i.parent}/..) " + "z" * 600 + "\n")
+               f"Exception: Could not import {i}: no solids in the file; wrote nothing to {out}; "
+               f"plugin /opt/gmsh/lib/occ.so failed ({i.parent}/..) " + "z" * 600 + "\n")
         raise subprocess.CalledProcessError(1, cmd, "", err)
 
     monkeypatch.setattr(subprocess, "run", bad)
@@ -233,7 +236,8 @@ def test_d3_create_design_is_a_plain_def_so_it_runs_in_the_thread_pool():
     """Before: an `async def`, which FastAPI runs on the event loop itself, so every other request waited for the parse."""
     a = app()
     assert not inspect.iscoroutinefunction(a.create_design)
-    assert not [r.path for r in a.app.routes if getattr(getattr(r, "endpoint", None), "__module__", "") == "cafe.app" and inspect.iscoroutinefunction(r.endpoint)], "a blocking route on the event loop"
+    mine = [r for r in a.app.routes if getattr(getattr(r, "endpoint", None), "__module__", "") == "cafe.app"]
+    assert not [r.path for r in mine if inspect.iscoroutinefunction(r.endpoint)], "a blocking route on the event loop"
 
 
 def test_d3_a_model_is_stored_and_characterization_queued(designs, tmp_path):
@@ -429,9 +433,10 @@ def test_d6_a_t0_that_does_not_parse_is_a_400(fleet, t0):
     assert "t0 must be a date and time such as 2023-03-07T17:00 (UTC)" in refused(a.check_fleet, dict(good, t0=t0))
 
 
-@pytest.mark.parametrize("s, want", [("2023-03-07T17:00:00", "2023-03-07T17:00:00"), ("2023-03-07T17:00", "2023-03-07T17:00:00"), ("2023-03-07T17:00:00Z", "2023-03-07T17:00:00"),
-                                    ("2023-03-07T17:00:00+00:00", "2023-03-07T17:00:00"), ("2023-03-07T17:00:00+02:00", "2023-03-07T15:00:00"),
-                                    ("2023-03-07T17:00:00-08:00", "2023-03-08T01:00:00")])
+@pytest.mark.parametrize("s, want", [
+    ("2023-03-07T17:00:00", "2023-03-07T17:00:00"), ("2023-03-07T17:00", "2023-03-07T17:00:00"),
+    ("2023-03-07T17:00:00Z", "2023-03-07T17:00:00"), ("2023-03-07T17:00:00+00:00", "2023-03-07T17:00:00"),
+    ("2023-03-07T17:00:00+02:00", "2023-03-07T15:00:00"), ("2023-03-07T17:00:00-08:00", "2023-03-08T01:00:00")])
 def test_d6_a_time_with_a_zone_is_converted_to_utc_and_made_naive(s, want):
     """Before: an aware `t0` was a TypeError (`can't subtract offset-naive and offset-aware datetimes`) at the first lookup in the weather catalogue."""
     t = app()._utc_naive(s)
@@ -563,7 +568,13 @@ def test_d7_the_log_line_names_the_instances_port_not_the_list_position(tmp_path
     monkeypatch.setattr(emulator, "free_instance", lambda taken: 3)
     monkeypatch.setattr(emulator, "Sim", Sim)
     real = atomic.write_json
-    monkeypatch.setattr(atomic, "write_json", lambda p, o, **kw: (_ for _ in ()).throw(Booting()) if o.get("step") == "booting autopilots" else real(p, o, **kw))
+
+    def write(p, o, **kw):
+        if o.get("step") == "booting autopilots":
+            raise Booting()
+        return real(p, o, **kw)
+
+    monkeypatch.setattr(atomic, "write_json", write)
     emulator.run(d)
     assert json.loads((d / "status.json").read_text())["state"] == "failed"
     log = (d / "log.txt").read_text()
@@ -708,11 +719,13 @@ def asgi_get(a, path, accept="gzip"):
     async def send(m):
         sent.append(m)
 
-    scope = dict(type="http", asgi=dict(version="3.0"), http_version="1.1", method="GET", path=path, raw_path=path.encode(), query_string=b"", root_path="", scheme="http",
+    scope = dict(type="http", asgi=dict(version="3.0"), http_version="1.1", method="GET", path=path, raw_path=path.encode(), query_string=b"", root_path="",
+                 scheme="http",
                  server=("t", 80), client=("c", 1), headers=[(b"accept-encoding", accept.encode())] if accept else [])
     asyncio.run(a.app(scope, receive, send))
     start = next(m for m in sent if m["type"] == "http.response.start")
-    return start["status"], {k.decode(): v.decode() for k, v in start["headers"]}, b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body")
+    body = b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body")
+    return start["status"], {k.decode(): v.decode() for k, v in start["headers"]}, body
 
 
 @pytest.fixture
