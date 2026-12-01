@@ -1,0 +1,38 @@
+proot_run: pinned to cores 10,12 (PM_CPUS=2), pools of 2 threads
+[PASS] UAS SITL vs our controller: SITL holds the leg end (median distance from it while there): 2.959 in [0, 4] m
+[PASS] UAS SITL vs our controller: our controller holds the same leg end: 0.0007522 in [0, 3] m
+[PASS] UAS SITL vs our controller: mean electrical power while holding the leg end, SITL vs our controller: 137.9 vs 134.4 W (2.6%, tol 0.15)
+[ -- ] UAS SITL vs our controller: ArduPilot's tilt estimate vs the attitude we sent, mean absolute difference [deg]: 2.601 (published 0 deg) — its EKF flags a GPS/compass glitch at the first acceleration; see the module notes
+[ -- ] UAS SITL vs our controller: SITL touchdown, horizontal distance from the ship [m] (the firmware's EKF drifts on the return, 4 m to 160 m in 4 trials): 3.644 (published 0 m) — GUIDED descent onto the ship; see the module notes
+[PASS] UAS SITL vs our controller: SITL completes the descent (touchdown height above the deck): -0 in [-0.5, 0.5] m
+trial 0: PASS SITL holds the leg end (median distance from it while there): 2.959
+trial 0: PASS our controller holds the same leg end: 0.0007522
+trial 0: PASS mean electrical power while holding the leg end, SITL vs our controller: 137.9
+trial 0:  --  ArduPilot's tilt estimate vs the attitude we sent, mean absolute difference [deg]: 2.601
+trial 0:  --  SITL touchdown, horizontal distance from the ship [m] (the firmware's EKF drifts on the re: 3.644
+trial 0: PASS SITL completes the descent (touchdown height above the deck): -0
+[Errno 111] Connection refused sleeping
+[PASS] UAS SITL vs our controller: SITL holds the leg end (median distance from it while there): 2.786 in [0, 4] m
+[PASS] UAS SITL vs our controller: our controller holds the same leg end: 0.0007522 in [0, 3] m
+[PASS] UAS SITL vs our controller: mean electrical power while holding the leg end, SITL vs our controller: 138.2 vs 134.4 W (2.8%, tol 0.15)
+[ -- ] UAS SITL vs our controller: ArduPilot's tilt estimate vs the attitude we sent, mean absolute difference [deg]: 5.968 (published 0 deg) — its EKF flags a GPS/compass glitch at the first acceleration; see the module notes
+[ -- ] UAS SITL vs our controller: SITL touchdown, horizontal distance from the ship [m] (the firmware's EKF drifts on the return, 4 m to 160 m in 4 trials): 275.1 (published 0 m) — GUIDED descent onto the ship; see the module notes
+[PASS] UAS SITL vs our controller: SITL completes the descent (touchdown height above the deck): -0 in [-0.5, 0.5] m
+trial 1: PASS SITL holds the leg end (median distance from it while there): 2.786
+trial 1: PASS our controller holds the same leg end: 0.0007522
+trial 1: PASS mean electrical power while holding the leg end, SITL vs our controller: 138.2
+trial 1:  --  ArduPilot's tilt estimate vs the attitude we sent, mean absolute difference [deg]: 5.968
+trial 1:  --  SITL touchdown, horizontal distance from the ship [m] (the firmware's EKF drifts on the re: 275.1
+trial 1: PASS SITL completes the descent (touchdown height above the deck): -0
+[PASS] UAS SITL vs our controller: SITL holds the leg end (median distance from it while there): 2.845 in [0, 4] m
+[PASS] UAS SITL vs our controller: our controller holds the same leg end: 0.0007522 in [0, 3] m
+[PASS] UAS SITL vs our controller: mean electrical power while holding the leg end, SITL vs our controller: 137.7 vs 134.4 W (2.5%, tol 0.15)
+[ -- ] UAS SITL vs our controller: ArduPilot's tilt estimate vs the attitude we sent, mean absolute difference [deg]: 7.314 (published 0 deg) — its EKF flags a GPS/compass glitch at the first acceleration; see the module notes
+[ -- ] UAS SITL vs our controller: SITL touchdown, horizontal distance from the ship [m] (the firmware's EKF drifts on the return, 4 m to 160 m in 4 trials): 270.3 (published 0 m) — GUIDED descent onto the ship; see the module notes
+[PASS] UAS SITL vs our controller: SITL completes the descent (touchdown height above the deck): -0 in [-0.5, 0.5] m
+trial 2: PASS SITL holds the leg end (median distance from it while there): 2.845
+trial 2: PASS our controller holds the same leg end: 0.0007522
+trial 2: PASS mean electrical power while holding the leg end, SITL vs our controller: 137.7
+trial 2:  --  ArduPilot's tilt estimate vs the attitude we sent, mean absolute difference [deg]: 7.314
+trial 2:  --  SITL touchdown, horizontal distance from the ship [m] (the firmware's EKF drifts on the re: 270.3
+trial 2: PASS SITL completes the descent (touchdown height above the deck): -0
