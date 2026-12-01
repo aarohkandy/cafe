@@ -1154,7 +1154,7 @@ def _env(mission: dict[str, Any], env: Any, res: dict[str, Any] | None, wins: di
                  forcing=num(w["stress"], unit, wref, f"{src}[{i}].stress (queried by the windows stage)", basis=w["basis"]))
             for i, w in enumerate(ws)],
             failed=None if not fa else dict(n=num(len(fa), "members", wref, f"{src}[0].failed_at (count)"),         # final review H-4: the count and the
-                                            first=tnum(fa[0], wref, f"{src}[0].failed_at (first)"),                # ends, once per vehicle, not each instant per window
+                                            first=tnum(fa[0], wref, f"{src}[0].failed_at (first)"),                # ends, once per vehicle
                                             last=tnum(fa[-1], wref, f"{src}[0].failed_at (last)")),
             surfaced=None if rs is None else num(float(np.mean(np.asarray(rs, float))), "fraction", tr.ref("stage1b", output="res.pkl"),
                                                  f"stage1b/res.pkl vehicles.{vid}.surfaced (mean over records and members)"))

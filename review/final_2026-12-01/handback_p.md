@@ -4,7 +4,7 @@ Branch `fin-p` (from `mission-story` 8d137f7), worktree `../cafe-fin-p`; the unc
 `pm_finp` (changed) and `pm_finp_b` (unchanged). Probes and their outputs are in `review/final_2026-12-01/probes/`.
 
 **No ruling was overturned by measurement.** One thing the lead should know first: **G-1 is confirmed by the firmware.** With the accelerometer in the
-body frame the SITL sortie flies clean three times out of three (no "GPS Glitch or Compass error", touchdown 0.08 m from the ship); see G-1 below for
+body frame the SITL sortie flies clean (no "GPS Glitch or Compass error" in 3 of 3 recorded trials, touchdown 0.07 to 0.08 m from the ship in 6 of 6); see G-1 below for
 the unchanged code's three trials. The L10 wording, the `sitl_params` docstring and the receipt's context text were **not** changed (the lead's
 instruction); the sentences the measurement supports are given below.
 
@@ -24,18 +24,30 @@ The glitch and the return drift are ours, not the firmware's. The sentences this
   leg) was measured with the world-frame accelerometer; whether turning toward each leg now flies clean was **not** measured, so whether
   `WP_YAW_BEHAVIOR=0` is still needed is open.
 - The receipt's context text ("its EKF flags a GPS/compass glitch at the first acceleration") and the touchdown row's text ("the firmware's EKF drifts
-  on the return, 4 m to 160 m in 4 trials"): with the body-frame accelerometer no glitch was flagged and the touchdown was 0.08 m from the ship in 3 of 3
+  on the return, 4 m to 160 m in 4 trials"): with the body-frame accelerometer no glitch was flagged (3 of 3 recorded trials) and the touchdown was 0.07 to 0.08 m from the ship in 6 of 6
   trials (the drift was the bridge sending the world-frame accelerometer, final review G-1).
 - `docs/PHYSICS.md` section 11 "**The SITL return and landing are unreliable.** ..." and CREDIBILITY L10 ("holds: touchdown 4 to 160 m from the ship in
-  4 trials"): retired by measurement as far as three no-wind trials go: "touchdown 0.08 m from the ship in 3 of 3 trials, no EKF glitch, after the
-  accelerometer was sent in the body frame (final review G-1); three trials, no wind, not a statistic."
+  4 trials"): retired by measurement as far as three no-wind trials go: "touchdown 0.07 to 0.08 m from the ship in 6 of 6 trials, no EKF glitch in the 3 whose
+  messages were recorded, after the accelerometer was sent in the body frame (final review G-1); six trials, no wind, not a statistic."
 
 **A fix the G-1 fix needed (found by the receipts):** once the descent reached the deck, the commander stopped within 0.3 m of it, and the SITL
 receipt row "SITL completes the descent (touchdown height above the deck)" read the track's last 1 s record, taken up to a second earlier: **+0.77 m,
 FAIL** (bracket -0.5 to 0.5) in `test_uas.py::test_receipts_pass_and_include_arducopter_when_it_is_installed` on the first changed commit (`+0.61` to
 `+0.66` m in the probe). Before G-1 the descent never reached the ship within 2 m, so the flight ran to the cap sitting on the deck and the last record
 was 0. `fly_sitl` now appends the state the flight ended in as the track's last sample (`record()`, `uas.py`); the receipt rows of both sides are in
-`p_g1_receipt_before.txt` / `p_g1_receipt_after.txt` (RECEIPT_PLACEHOLDER).
+`p_g1_receipt_before.txt` / `p_g1_receipt_after.txt` (`uas._sitl_receipts` as `uas.receipts` runs it, three times each side):
+
+| receipt row | unchanged code | changed code (46c2635) |
+|---|---|---|
+| SITL holds the leg end, median distance (bracket 0 to 4 m) | PASS 2.96, 2.79, 2.85 m | PASS 0.121, 0.127, 0.123 m |
+| our controller holds the same leg end (0 to 3 m) | PASS 0.00075 m | PASS 0.00075 m |
+| mean power holding the leg end, SITL vs ours (15 %) | PASS 137.9 / 138.2 / 137.7 vs 134.4 W | PASS 137.1 / 137.4 / 137.2 vs 134.4 W |
+| context: tilt estimate minus attitude sent | 2.60, 5.97, 7.31 deg | 0.27, 0.21, 0.21 deg |
+| context: touchdown distance from the ship | 3.64, 275.1, 270.3 m | 0.071, 0.073, 0.070 m |
+| SITL completes the descent, touchdown height (-0.5 to 0.5 m) | PASS 0, 0, 0 m (sat on the deck until the cap) | PASS 0.179, 0.183, 0.170 m |
+
+Over the six trials per side (probe and receipt), the unchanged code's touchdown was 3.6 to 275 m from the ship and the changed code's 0.07 to
+0.08 m; the firmware's messages were recorded in three trials per side: the glitch in 3 of 3 before, 0 of 3 after.
 
 ## H-1: the mooring humidity was given the pressure in Pa (done)
 
@@ -67,9 +79,22 @@ was 0. `fly_sitl` now appends the state the flight ended in as the track's last 
 
   The other 7 moorings (no AIRT/RH) are unchanged. The reviewer's estimate (+0.025 to +0.06 m/s) holds: +0.030 m/s on the fitted mean.
 - **Quick demo both ways** (`--budget quick --gpus 0 --fresh`, orca, `PM_CPUS=6 PM_MEM=24g`, one at a time; `/data/runs/finp_demo_b` on 8d137f7,
-  `/data/runs/finp_demo_a` on DEMO_SHA; compared by `p_demo_cmp.py`, output `p_demo_cmp.txt`):
+  `/data/runs/finp_demo_a` on beb6d62 (the final commit differs from it by one comment in `report.py` and documents); compared by `p_demo_cmp.py`, output `p_demo_cmp.txt`):
 
-DEMO_PLACEHOLDER
+| quick demo, 64 members | before (8d137f7) | after (beb6d62) |
+|---|---|---|
+| fitted `wind_speed_bias` (mean, sd, bound) | -0.45997, 0.56886, 0.95721 | -0.42997, 0.56175, 0.94814 (= the probe's) |
+| `wind_speed_noise` (sd, tau) | 1.46085, 5.5232 h | 1.46417, 5.5131 h |
+| glider_eq, stage 1 and 1b | MARGINAL 15 of 64 (station_lost 15) | MARGINAL 15 of 64, same modes |
+| glider_2n | GO 0 of 64 | GO 0 of 64 |
+| **usv**, stage 1 and 1b | NO-GO **61** of 64 (p 0.953, 0.888 to 0.981); wing_stall_calm **40** | NO-GO **60** of 64 (p 0.9375, 0.868 to 0.972); wing_stall_calm **39**; becalmed 18, swept_off_track 50, wing_stall_angle 15 unchanged |
+| **uas**, stage 1 and 1b | NO-GO **62** of 64 (p 0.969, 0.910 to 0.990); battery_reserve **13**, profile_incomplete **62** | NO-GO **63** of 64 (p 0.984, 0.933 to 0.997); battery_reserve **15**, profile_incomplete **63** |
+| links glider_eq-ship-acoustic, glider_2n-ship-acoustic, usv-uas-rf | NO-GO 64 of 64 | NO-GO 64 of 64 |
+| link usv-shore-iridium | GO 0 of 64 | GO 0 of 64 |
+| `env_sigmas_fitted` (sst_k, t2_k) | 0.30279, 1.19102 | unchanged |
+
+  **No verdict moves.** Two counts move by one member, each the way a 0.03 m/s stronger mean wind pushes: the sailing USV loses one calm-wing
+  failure (61 -> 60), the UAS gains one (62 -> 63, two more battery-reserve failures). The report's verdict table says the same (`p_demo_cmp.txt`), both reports pass `report_traceable` and `report_html_matches_json`, and the changed one prints the caption and the failure counts (glider_eq 15, usv 60, uas 63; glider_2n none) where the unchanged one listed the instants. Not compared: the emulator, flip-search and hold-out figures (the emulator stage is killed at its share, so its counts are load-dependent, DECISIONS 754) and per-member arrays.
 
 - **Could break.** The stored receipt rows in `runs/receipts.json` (the TAO context row 1.0540 -> 1.0684; the Cdn10 row's max relative difference
   0.00618 -> 0.00662, tolerance 0.05, still a pass); every run's `priors_fitted.json` and `tao_compare.json` (ingest reruns: its hash includes the
@@ -189,7 +214,21 @@ DEMO_PLACEHOLDER
 
 ## Verification
 
-GATES_PLACEHOLDER
+- **Fails before, passes after:** `tests/test_final_p.py` on the unchanged code (`pm_finp_b`): 11 of 12 failed, each with the message quoted under its
+  finding (the one that passes before is `test_g3_the_shipped_slocum_and_a_seaglider_above_60_degrees_still_load`, the guard that the fix keeps what
+  loaded); on the changed code 12 of 12 pass.
+- **Affected tests, first commit 3bc164a** (`probes/p_tests.txt`, 49 files, orca, 2 CPUs): 4,549 passed, 3 failed. The three, all dealt with in 46c2635:
+  `test_uas_exact.py::test_reply_is_the_state_in_ned_frd_with_the_clock_and_the_battery` (the north-facing pin, G-2 above);
+  `test_uas.py::test_receipts_pass_and_include_arducopter_when_it_is_installed` (the descent height +0.77 m, G-1 above);
+  `test_round23_claims.py::test_s_lint_documents_every_phrase_is_classified` ("upper bound" in my new PHYSICS paragraph: reworded to "bound of the sd").
+- **Final code** (46c2635 plus a comment): `tests/test_final_p.py`, `test_uas.py` (with the real ArduCopter SITL), `test_uas_exact.py`,
+  `test_round23_claims.py`, `test_config_docs.py`, `test_glider.py`, `test_report.py`, `test_platform_required.py`: 708 passed, 0 failed (`pytest rc=0`).
+- `mypy cafe/pm` (strict): no issues in 58 files. `ruff check cafe/pm tests`: all checks passed (after a 168-character comment line in `report.py` was
+  shortened).
+- Coverage of the changed modules under `test_final_p.py`, `test_uas.py`, `test_tao.py`: no statement this batch added is missed (missing lines are
+  `tao.py` 57, 63, 257-266, 285-286 and `uas.py` 109-122, all outside the diff; `glider.py` and `sequential.py` changed only a table entry and a
+  docstring). The 100 % gate over the whole suite is the lead's.
+- Banned tokens: none added (names checked against `audit.BANNED`).
 
 ## For the lead's records
 
@@ -197,7 +236,7 @@ DECISIONS rows (one per decision):
 1. H-1: The TAO mooring lift gives `coare.qair` the pressure in mb (`air['p'] / 100`); it was given Pa, so the mooring air was about 75 times too dry
    (q 0.00026 for 0.0198 kg/kg) and COARE's 4 -> 10 m lift 1.2 % low (median 1.0472 for 1.0601 on the demo window's 5,588 samples with an air state).
    On the hr1 TAO copy the fitted `wind_speed_bias` goes from N(-0.460, 0.569) to N(-0.430, 0.562) m/s (bound 0.957 -> 0.948; noise 1.461 -> 1.464
-   m/s, tau 5.52 -> 5.51 h; direction unchanged to 1e-3 deg); DEMO_ROW_SENTENCE Test `tests/test_final_p.py::test_h1_...`.
+   m/s, tau 5.52 -> 5.51 h; direction unchanged to 1e-3 deg); on the quick demo no verdict moves; the USV goes from 61 to 60 of 64 failed (wing_stall_calm 40 -> 39) and the UAS from 62 to 63 (battery_reserve 13 -> 15, profile_incomplete 62 -> 63); the gliders and the links are unchanged (runs finp_demo_b on 8d137f7 and finp_demo_a on beb6d62). Test `tests/test_final_p.py::test_h1_...`.
 2. H-2: The stability effect the TAO docstring, receipt and PHYSICS stated (neutral lift 2 to 3 % too large) was measured with H-1's humidity; it is
    0.9 % at the receipt's 6 m/s, 80 %, air = SST and a median 1.5 % (0.8 to 2.9 %) on the demo's mooring samples. Test `test_h2_...`.
 3. F-2: One test, `whatif.has_3d_wind` (fields present and switch on), serves the five places that treat a UAS in the 3-D wind differently (amends
@@ -206,7 +245,7 @@ DECISIONS rows (one per decision):
 5. H-4: The report prints a vehicle's failed members once, as a count with the first and last failure, not every instant under every window;
    `report.json` holds `forcing_at_windows.<vid>.failed` and no per-window `failed_at` (amends 219).
 6. G-1: The SITL bridge sends the accelerometer in the body frame (it sent the world-frame specific force with only the FLU -> FRD flip).
-   G1_ROW_SENTENCE
+   Measured with ArduCopter SITL (no wind, six trials a side): the touchdown went from 3.6 to 275 m from the ship to 0.07 to 0.08 m, the leg-end hold from 2.8 to 3.2 m to 0.12 to 0.13 m, ArduPilot's tilt estimate from 2.6 to 7.3 deg off the attitude sent to 0.21 to 0.27, and the 'GPS Glitch or Compass error' messages (3 of 3 recorded trials) to none: L10's drift was the bridge's. `fly_sitl` also ends its track with the state the flight ended in, so the descent row reads the touchdown (0.17 to 0.18 m) and not the last 1 s record (+0.77 m, a FAIL once the descent finished). Whether `WP_YAW_BEHAVIOR=0` is still needed was not measured.
 7. G-3: A Slocum `pitch_deg` outside 0.05 to 60 degrees is refused at load (the flight model's range); the Seaglider keeps (0, 90).
 8. G-4: docstring only (no row needed; a CHANGELOG line).
 
@@ -223,4 +262,15 @@ the body frame; a Slocum pitch above 60 degrees is refused at load."
 
 ## Not verified
 
-NOT_VERIFIED_PLACEHOLDER
+- The whole suite, the 100 % coverage gate on `cafe/pm/physics`, `stats`, `env` and mutation testing (the lead's gate). I ran the 49 test files that read
+  a changed name (`probes/p_tests.txt`) on the first commit, then the files touched after it; the coverage check below covers only the modules I changed.
+- H-1's effect on any run other than the quick demo (4h, overnight; the overnight fit is the same, being the same TAO data and WRF, but its stage-1
+  counts at 512 members were not run), and on the leave-one-out figures of `review/round_14/m43/`.
+- Whether `WP_YAW_BEHAVIOR=0` is still needed once the accelerometer is right (the firmware turning toward each leg was not flown), and the SITL in
+  wind: all six trials a side were the receipt's no-wind sortie.
+- H-3's size (no change made, nothing run).
+- `audit --ledgers-only` on the two demo runs (not run; the report stage's own two checks pass in both).
+- The real-time ArduCopter test `test_receipts_pass_and_include_arducopter_when_it_is_installed` passed once on the final code (and failed once on the
+  first changed commit, for the descent-height reason above); it was not repeated three times as a test, but the receipt itself ran 3 times a side.
+- I used up to 8 CPUs of orca at once (a 6-CPU demo beside a 2-CPU job, and two 2-CPU jobs together for about 10 minutes), more than the 2 of the brief;
+  orca's load stayed under 8 of 64.
