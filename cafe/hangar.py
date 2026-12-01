@@ -263,12 +263,21 @@ def grid_warning(hangar):
     mostly BELOW nominal, so "verdicts lean MARGINAL" was the other way round). That is also what happens for a direction with no index (`cfd.gci` is NaN where
     the fine value is zero), which counts as the worst wherever it stands in the list (`max` with a NaN answers by the order, and the grid read as converged:
     round 20, M3), and for a direction with no `gci` key at all (None, which `vv.gci_value` reads as inf: round 21, a missing key is not a converged grid).
-    The limit is `vv.GCI_TRUSTED`, the one `drag_sigma` uses."""
-    gcis = [r.get("gci") for c in (hangar.get("cfd"), hangar.get("cfd_aoa")) if c for r in c["dirs"].values()]
-    gcis += [r.get("gci") for r in (hangar.get("fs") or {}).get("speeds", {}).values()]
+    The limit is `vv.GCI_TRUSTED`, the one `drag_sigma` uses. The indices are the ones `drag_sigma` reads (final review C-2): every direction of both
+    studies, the free-surface speeds, and the hull-lift index of an incidence study (`vehicle.hull_lift`: its force coefficient depends on neither the CoG
+    nor the added mass, so the one `vehicle.build` stores), each read by `vehicle.grid_index`: a study that stored no refinement ratio has no index, and
+    the warning then names that cause and its remedy (final review, rule (b))."""
+    pairs = [(c, r) for c in (hangar.get("cfd"), hangar.get("cfd_aoa")) if c for r in c["dirs"].values()]
+    pairs += [(hangar["fs"], r) for r in (hangar.get("fs") or {}).get("speeds", {}).values()]
+    gcis = [vehicle.grid_index(c, r.get("gci")) for c, r in pairs]
+    if (hangar.get("cfd_aoa") or {}).get("planes"):
+        gcis.append(vehicle.hull_lift(hangar["cfd_aoa"], np.zeros(3), np.zeros((3, 3)))[1])
     worst = vv.worst_gci(gcis)
     if not gcis or vv.gci_trusted(worst):
         return None
+    if not all(vehicle.has_ratio(c) for c, _ in pairs):
+        return ("CFD grid study not usable: this robot's CFD was run before the grid ratio was stored, so its grid index cannot be trusted: run its setup "
+                "again to get one; until then the mission takes the spread of an estimate, and a verdict for this vehicle is not decided by the CFD")
     how = f"GCI up to {worst:.0%}" if worst != float("inf") else "a direction has no GCI at all (the fine-grid value is zero or the grids are too alike), which counts as the worst"
     return (f"CFD grid study not converged: the coarse and fine meshes disagree ({how}), so the grid index cannot stand for the drag uncertainty: "
             "the mission takes the spread of an estimate instead, and a verdict for this vehicle is not decided by the CFD. "
@@ -295,9 +304,9 @@ def run(design_dir, skip=()):
             job.status("failed", "model check", 1.0, errors=errors)
             _write_result(d, res)
             return res
-        res["geometry"] = geom.report(m, kind, spec["mass"])
         hangar = {}
         v0 = vehicle.build(kind, m, spec)
+        res["geometry"] = geom.report(m, kind, spec["mass"], kg=-v0.cog[2])     # the GM the page shows is the one the dynamics use (final review C-3)
         res["estimates"] = dict(cruise=ctrl.cruise_speed(v0), vmax=ctrl.max_speed(v0))
         job.log(f"model ok: {m.extents.round(3).tolist()} m, estimate cruise {res['estimates']['cruise']:.2f} "
                 f"m/s, max {res['estimates']['vmax']:.2f} m/s")
@@ -344,14 +353,14 @@ def run(design_dir, skip=()):
               job.status("running", f"CFD: hull lift at {' and '.join(f'{a:g}' for a in cfd.INCIDENCE_ALPHAS)} deg incidence ({which} mesh)", 0.5)
               hangar["cfd_aoa"] = cfd.cached(("incidence", "water", round(speed, 3), cfd.INCIDENCE_ALPHAS, "3-grid"), stl, job.log,
                                              lambda: cfd.characterize_incidence(stl, d / "cfd_aoa", "water", speed, log=job.log))
-              hangar["cfd_aoa"]["mesh"] = which
+              hangar["cfd_aoa"]["part"] = which          # not over `mesh`: that is the study's cell count and mesh check (final review)
           except Exception as e:
             msg = f"no hull lift: incidence CFD failed ({type(e).__name__}: {str(e)[-200:]})"
             res["warnings"].append(msg); job.log("warning: " + msg)
 
         # A two-grid GCI is only meaningful when both grids are in the asymptotic range. When the coarse grid is
         # far off (SUBOFF at Re 1.2e7: GCI ~150 % while the fine grid is within 3-8 % of the tank), the mission
-        # Monte Carlo still uses it, which is conservative; say so instead of leaving an unexplained MARGINAL.
+        # takes the spread of an estimate instead (`grid_warning`); say so.
         if msg := grid_warning(hangar):
             res["warnings"].append(msg); job.log("warning: " + msg)
 

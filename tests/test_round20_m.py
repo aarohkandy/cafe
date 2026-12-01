@@ -89,13 +89,15 @@ def test_m3_hull_lift_of_finite_indices_is_the_largest(monkeypatch):
 @pytest.fixture(scope="module")
 def torpedo():
     s = geom.SAMPLES["torpedo"]
-    return s["kind"], s["make"](), s["spec"], json.loads((REAL / "torpedo.external.json").read_text())
+    res = dict(json.loads((REAL / "torpedo.external.json").read_text()), refinement_ratio=2.0)          # the ratio its gci were made at (rule (b))
+    return s["kind"], s["make"](), s["spec"], res
 
 
 @pytest.fixture(scope="module")
 def wigley():
     s = geom.SAMPLES["wigley"]
-    return s["kind"], s["make"](), s["spec"], json.loads((REAL / "wigley.surface.json").read_text())
+    res = dict(json.loads((REAL / "wigley.surface.json").read_text()), refinement_ratio=2.0)          # the ratio its gci were made at (rule (b))
+    return s["kind"], s["make"](), s["spec"], res
 
 
 def built(sample, **hangar_parts):
@@ -155,16 +157,16 @@ def test_m3_the_drag_spread_of_a_vehicle():
 def test_m3_the_hangar_warns_of_a_grid_with_no_index_wherever_it_stands_and_says_so():
     """Before (`max` of the list): a NaN that came after a finite one was not seen, so no warning, and one that came first gave `nan > 0.3` False: none."""
     def result(*gcis):
-        return dict(cfd=dict(dirs={f"d{i}": dict(gci=g) for i, g in enumerate(gcis)}))
+        return dict(cfd=dict(dirs={f"d{i}": dict(gci=g) for i, g in enumerate(gcis)}, refinement_ratio=1.3))    # a study that stored its ratio (rule (b))
 
     assert hangar.grid_warning({}) is None and hangar.grid_warning(result()) is None and hangar.grid_warning(result(0.05, 0.3)) is None
     assert "GCI up to 45%" in hangar.grid_warning(result(0.05, 0.45))
     for order in ((NAN, 0.05), (0.05, NAN), (0.05, None, 0.02), (INF,)):
         w = hangar.grid_warning(result(*order))
         assert w and "a direction has no GCI at all" in w and "worst" in w and "not decided by the CFD" in w and "inf" not in w
-    fs = dict(fs=dict(speeds={"1.0": dict(gci=0.01), "1.5": dict(gci=NAN)}))
+    fs = dict(fs=dict(speeds={"1.0": dict(gci=0.01), "1.5": dict(gci=NAN)}, refinement_ratio=1.3))
     assert "no GCI at all" in hangar.grid_warning(fs)
-    assert "GCI up to 400%" in hangar.grid_warning(dict(cfd_aoa=dict(dirs={"x": dict(gci=4.0)}), fs=None))
+    assert "GCI up to 400%" in hangar.grid_warning(dict(cfd_aoa=dict(dirs={"x": dict(gci=4.0)}, refinement_ratio=1.3), fs=None))
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------------- M5

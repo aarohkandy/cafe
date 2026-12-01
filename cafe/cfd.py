@@ -787,7 +787,8 @@ def main(argv: list[str]) -> pathlib.Path:
     stl = work / f"{sample}.stl"
     m.export(stl)
     if what == "incidence":
-        # model-scale tow speed (Roddy 1990 drift tests at 6.5 kn), fresh-water viscosity of the tank
+        # 1.5 m/s unless a speed is given: Roddy 1990's drift tests ran at 6.5 kn, so pass 3.344 (README; the stored SUBOFF runs did). The water is
+        # FLUIDS["water"], sea water at about 15 C, not the tank's fresh water (final review C-7)
         speed = float(argv[3]) if len(argv) > 3 else 1.5
         r = characterize_incidence(stl, work / sample, "water", speed, planes=("+y",))
     elif what == "external":

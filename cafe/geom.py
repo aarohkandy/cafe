@@ -110,8 +110,9 @@ def normalize(m, kind):
     return m
 
 
-def report(m, kind, mass):
-    """Numbers the rest of the pipeline and the UI need. Hydrostatics only for water drones."""
+def report(m, kind, mass, kg=None):
+    """Numbers the rest of the pipeline and the UI need. Hydrostatics only for water drones. `kg`: the height of the centre of gravity above the keel that
+    the dynamics use (`hangar.run` passes `-vehicle.build(...).cog[2]`), so the GM shown is the simulated one; None is the uniform solid's (final review C-3)."""
     L, B, H = m.extents
     r = dict(length=L, beam=B, height=H, watertight=bool(m.is_watertight),
              area=float(m.area), faces=len(m.faces),
@@ -123,12 +124,13 @@ def report(m, kind, mass):
         r["buoyancy_N"] = RHO_SEA * G * m.volume
         r["net_buoyancy_N"] = r["buoyancy_N"] - mass * G
     if kind == "usv":
-        r.update(hydrostatics(m, mass))
+        r.update(hydrostatics(m, mass, kg=kg))
     return r
 
 
 def projected_area(m, axis):
-    """Silhouette area looking along `axis`, rasterized (exact enough, and robust to bad meshes)."""
+    """Silhouette area looking along `axis`, rasterized (exact enough, and robust to bad meshes): the cells whose centres are inside, each h^2 (grid points
+    on both edges counted (n+1)/n per axis, 0.5 to 3 % high: final review C-8)."""
     a, b = [i for i in range(3) if i != axis]
     n = 400
     lo, hi = m.bounds[0][[a, b]], m.bounds[1][[a, b]]
@@ -137,7 +139,7 @@ def projected_area(m, axis):
     for tri in m.triangles[:, :, [a, b]]:
         tl, th = ((tri.min(0) - lo) / h).astype(int), ((tri.max(0) - lo) / h).astype(int) + 1
         ii, jj = np.mgrid[tl[0]:th[0] + 1, tl[1]:th[1] + 1]
-        p = np.stack([ii.ravel(), jj.ravel()], 1) * h + lo
+        p = (np.stack([ii.ravel(), jj.ravel()], 1) + 0.5) * h + lo
         v0, v1, v2 = tri
         d = lambda p1, p2: (p[:, 0] - p2[0]) * (p1[1] - p2[1]) - (p1[0] - p2[0]) * (p[:, 1] - p2[1])
         s1, s2, s3 = d(v0, v1), d(v1, v2), d(v2, v0)
