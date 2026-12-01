@@ -86,11 +86,11 @@ def test_c6_a_body_part_that_does_not_touch_the_arm_keeps_the_two_percent_rule(m
 def test_c6_the_arm_stress_and_deflection_fall_by_the_length_that_is_no_longer_free(monkeypatch, tmp_path):
     """Real CalculiX. Before: the arm case read what the 2 % rule gives (stress 8.28 MPa, tip 0.412 mm on the default quad); the free length is
     0.1455 m, not 0.2205 m, so the deflection (L^3) falls to about 0.29 of that and the stress to about 0.6 of it."""
-    parts = quad()[1]
+    parts, real_solve = quad()[1], fea.solve
     got, out = arm_call(monkeypatch, tmp_path / "new", parts, real=True)
     r0, r1 = hangar._ends(parts["arm"])
     axis = (r1 - r0) / np.linalg.norm(r1 - r0)
-    old = fea.solve(parts["arm"], *got["args"][:2], got["args"][2], workdir=tmp_path / "old", point_loads=got["kw"]["point_loads"], h=got["kw"]["h"],
+    old = real_solve(parts["arm"], *got["args"][:2], got["args"][2], workdir=tmp_path / "old", point_loads=got["kw"]["point_loads"], h=got["kw"]["h"],
                     fixed=lambda nd: (nd - r0) @ axis <= 0.02 * np.linalg.norm(r1 - r0))
     new = out["cases"][0]
     assert 0.5 < new["vm_p99_mpa"] * 1e6 / old["vm_p99"] < 0.75
