@@ -788,8 +788,13 @@ Receipts, job `pm.physics.uas` (fast) and `pm.physics.uas.slow` (SITL and the 20
 | | `SITL completes the descent (touchdown height above the deck)` | -0.5 to 0.5 m |
 | | context: `SITL touchdown, horizontal distance from the ship [m] ...` ; `ArduPilot's tilt estimate vs the attitude we sent ...` ; `SITL members run (0: binary absent, ...)` | none |
 
-**The SITL return and landing are unreliable.** The firmware's EKF drifts on the return (touchdown 4 m to 160 m from the ship in 4 trials, per the row text), so only the
-completion of the descent is a pass/fail row and the distance is context. Limitation L10.
+**The SITL return and landing, as measured.** Until 2026-12-01 the bridge (`_Sim1.reply`) sent the world-frame specific force as the body-frame
+accelerometer, so the firmware's EKF flagged 'GPS Glitch or Compass error' at the first acceleration and the return drifted (touchdown 4 m to 160 m
+from the ship in 4 trials; 3.6 to 275 m in 6 trials on that code). With the accelerometer rotated into the body (final review G-1), six no-wind trials
+of this sortie touched down 0.07 to 0.08 m from the ship and held the leg end to 0.12 to 0.13 m, and the 3 whose firmware messages were recorded had no
+glitch message. The track ends with the state the flight ended in, so the descent row reads the touchdown (0.17 to 0.18 m above the deck), not the
+last 1 s record. The completion of the descent stays the pass/fail row and the distance stays context: six still-air trials are not a statistic, and
+the return in wind is not measured. `WP_YAW_BEHAVIOR=0` stays; its stated reason was measured with the old bridge. Limitation L10.
 
 ---
 

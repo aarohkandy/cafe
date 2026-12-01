@@ -940,7 +940,8 @@ def fit_wind_error(series: dict[str, NDArray[np.float64]]) -> dict[str, float] |
     residuals (0 when rho <= 0, rho capped at 0.999).
     persistent_hi95: the same with the between-mooring variance at its 95 % one-sided upper bound ((k - 1) var / chi2_0.05(k - 1)): the data cannot
     exclude a persistent sd that large (with the 11 moorings of the demo window in the TAO cache of 29 Oct 2026 the between-mooring part sat at the floor of
-    0, the sd was 0.110 m/s and the bound 0.461; with the 14 of the cache of 6 Nov, after NOAA added delayed-mode files, they are 0.569 and 0.957 m/s).
+    0, the sd was 0.110 m/s and the bound 0.461; with the 14 of the cache of 6 Nov, after NOAA added delayed-mode files, they are 0.569 and 0.957 m/s, and 0.562 and 0.948 with the humidity
+    fix of 2026-12-01, final review H-1).
     None when fewer than two moorings have 3 or more samples (the dispersion between moorings is then not defined)."""
     kept = [x for x in series.values() if np.isfinite(x).sum() >= 3]
     if len(kept) < 2:
