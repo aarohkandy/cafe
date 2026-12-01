@@ -21,7 +21,7 @@ const fmt = (x, d = 1) => x == null || Number.isNaN(x) ? "—" : Number(x).toFix
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const hms = s => s >= 3600 ? `${Math.floor(s / 3600)}:${mmss(s % 3600).padStart(5, "0")}` : mmss(s);      // 4:05, or 1:04:05 past the hour
 const withUnit = (x, d, unit) => x == null || Number.isNaN(x) ? "—" : `${fmt(x, d)} ${unit}`;      // a missing value is a dash, never a dash and a unit
-const mag = v => Array.isArray(v) ? Math.hypot(...v) : NaN;      // a force vector's size; NaN (a dash) when the run did not record it
+const mag = v => Array.isArray(v) && v.length && v.every(Number.isFinite) ? Math.hypot(...v) : NaN;      // a force vector's size; NaN (a dash) unless every item is a number (a null item is 0 to Math.hypot)
 const KIND = { uuv: "under water", usv: "on the water", uav: "over the water" };
 // one colour per robot, the same in its list row, route, track and charts. None is green, amber or red: those are verdicts.
 const COLORS = ["#E5399B", "#F97316", "#8B5CF6", "#0EA5E9", "#EAB308", "#14B8A6"];
@@ -96,7 +96,7 @@ function refreshField() {
   fieldTimer = setTimeout(async () => {
     const b = chart.getBounds(), t = $("#t0").value;
     layers.field.clearLayers();
-    if (!t || b.getNorth() - b.getSouth() > 6) return;
+    if (!t || !(b.getNorth() > b.getSouth() && b.getEast() > b.getWest()) || b.getNorth() - b.getSouth() > 6) return;      // a map with no size yet has a box of no width or height: the server refuses it
     try {
       const f = await api(`/api/env/field?t=${t}:00&lat0=${b.getSouth()}&lat1=${b.getNorth()}&lon0=${b.getWest()}&lon1=${b.getEast()}&n=9`);
       fieldInfo = f; chips(f.sources);
@@ -170,13 +170,13 @@ function legRow(d, l, i) {
     const z = d.kind === "usv" ? null : num(l.to[2], v => l.to[2] = v, { "aria-label": d.kind === "uuv" ? "depth" : "altitude" });
     what = el("span", {}, `Go to ${fmt(l.to[0], 4)}, ${fmt(l.to[1], 4)}`, z ? (isGlider(d) ? ", gliding down to " : " at ") : "", z, z ? (d.kind === "uuv" ? " m deep" : " m up") : "");
   } else if (l.type === "hold") {
-    what = el("span", {}, "Hold there for ", num(l.minutes, v => l.minutes = v), " min, within ", num(l.tol_m, v => l.tol_m = v), " m");
+    what = el("span", {}, "Hold there for ", num(l.minutes, v => l.minutes = v, { "aria-label": "minutes to hold" }), " min, within ", num(l.tol_m, v => l.tol_m = v, { "aria-label": "hold tolerance in metres" }), " m");
   } else {
     const others = fleet.filter(f => f !== d);
     if (!l.target && others[0]) l.target = others[0].id;
-    what = el("span", {}, "Stay ", num(l.offset[2], v => l.offset[2] = v), " m above ",
-      el("select", { class: "inline", onchange: e => l.target = e.target.value }, others.map(o => el("option", { value: o.id, selected: o.id === l.target || null }, o.id))),
-      " for ", num(l.minutes, v => l.minutes = v), " min, within ", num(l.tol_m, v => l.tol_m = v), " m");
+    what = el("span", {}, "Stay ", num(l.offset[2], v => l.offset[2] = v, { "aria-label": "metres above the robot it follows" }), " m above ",
+      el("select", { class: "inline", "aria-label": "robot to follow", onchange: e => l.target = e.target.value }, others.map(o => el("option", { value: o.id, selected: o.id === l.target || null }, o.id))),
+      " for ", num(l.minutes, v => l.minutes = v, { "aria-label": "minutes to follow" }), " min, within ", num(l.tol_m, v => l.tol_m = v, { "aria-label": "follow tolerance in metres" }), " m");
   }
   return el("div", { class: "leg" }, el("span", { class: "what" }, what), xBtn("Remove this step", () => { d.legs.splice(i, 1); renderFleet(); }));
 }
@@ -192,7 +192,7 @@ function renderFleet() {
           renderFleet(); offerRobots(); })),
       el("div", { class: "route" },
         el("div", { class: "leg" }, el("span", { class: "what" }, d.start
-            ? el("span", {}, `Start at ${fmt(d.start[0], 4)}, ${fmt(d.start[1], 4)}`, d.kind !== "usv" ? el("span", {}, ", ", num(d.start[2], v => d.start[2] = v), d.kind === "uuv" ? " m deep" : " m up") : null)
+            ? el("span", {}, `Start at ${fmt(d.start[0], 4)}, ${fmt(d.start[1], 4)}`, d.kind !== "usv" ? el("span", {}, ", ", num(d.start[2], v => d.start[2] = v, { "aria-label": d.kind === "uuv" ? "start depth" : "start height" }), d.kind === "uuv" ? " m deep" : " m up") : null)
             : el("em", {}, "No start point yet")),
           el("button", { class: "link", onclick: () => { pick = { drone: d, what: "start" }; setMode(`Click the map where ${d.id} starts`); } }, d.start ? "move" : "place on the map")),
         d.legs.map((l, i) => legRow(d, l, i))),
@@ -211,12 +211,12 @@ function renderLinks() {
   const ids = fleet.map(f => f.id);
   $("#links-block").hidden = fleet.length < 2;         // a range needs two robots
   $("#links").replaceChildren(...links.map((l, i) => el("div", { class: "linkrow" }, el("span", { class: "what" },
-    el("select", { class: "inline", onchange: e => l.a = e.target.value }, ids.map(id => el("option", { value: id, selected: id === l.a || null }, id))),
+    el("select", { class: "inline", "aria-label": "first robot", onchange: e => l.a = e.target.value }, ids.map(id => el("option", { value: id, selected: id === l.a || null }, id))),
     " and ",
-    el("select", { class: "inline", onchange: e => l.b = e.target.value }, ids.map(id => el("option", { value: id, selected: id === l.b || null }, id))),
-    " within ", num(l.max_m, v => l.max_m = v), " m ",
-    el("select", { class: "inline", onchange: e => l.mode = e.target.value }, [["horizontal", "horizontally"], ["3d", "in 3-D"]].map(([v, t]) => el("option", { value: v, selected: v === l.mode || null }, t))),
-    ", ", num(Math.round(l.need * 100), v => l.need = v / 100, { min: 1, max: 100 }), "% of the time"),
+    el("select", { class: "inline", "aria-label": "second robot", onchange: e => l.b = e.target.value }, ids.map(id => el("option", { value: id, selected: id === l.b || null }, id))),
+    " within ", num(l.max_m, v => l.max_m = v, { "aria-label": "range in metres" }), " m ",
+    el("select", { class: "inline", "aria-label": "how the distance is measured", onchange: e => l.mode = e.target.value }, [["horizontal", "horizontally"], ["3d", "in 3-D"]].map(([v, t]) => el("option", { value: v, selected: v === l.mode || null }, t))),
+    ", ", num(Math.round(l.need * 100), v => l.need = v / 100, { min: 1, max: 100, "aria-label": "share of the time, in percent" }), "% of the time"),
     xBtn("Remove this requirement", () => { links.splice(i, 1); renderLinks(); }))));
 }
 $("#add-link").onclick = () => {
@@ -293,6 +293,7 @@ $("#run").onclick = async () => {
     links: links.map(l => ({ ...l })),
   };
   $("#run").disabled = true; progress(null); $("#results").replaceChildren(); layers.tracks.clearLayers(); layers.now.clearLayers(); current = null; $("#scrubber").hidden = true;
+  playing = false; $("#play").textContent = "Play";      // the animation of the run that is put away stops with it
   try { const { id } = await post("/api/missions", body); await pollMission(id); } catch (e) { say(e.message, true); }
   $("#run").disabled = false; progress(false);
 };
@@ -300,7 +301,7 @@ async function pollMission(id) {
   for (;;) {
     const m = await api(`/api/missions/${id}`), st = m.status || {};
     if (st.state === "done") {
-      say(`Simulated ${mmss(m.result.t_sim)} of mission time, ${m.result.samples} runs.`); showResult(m);
+      say(`Simulated ${mmss(m.result.t_sim)} of mission time: ${m.result.samples > 1 ? `the nominal run and ${m.result.fleet?.runs ?? m.result.samples - 1} more` : "one run"}.`); showResult(m);
       history.replaceState(null, "", `?mission=${id}#plan`);      // the address bar is now a link to this result
       fillRuns(id);
       return m;
@@ -330,7 +331,7 @@ function badgesFor(design, kind, src) {
     const v = src?.[k];
     if (v && /^estimate/.test(v)) out.push([`${k}: ${v}`, `This ${k} was not computed by CFD (it failed, was skipped, or only covers other directions), so its spread is ±30%.`]);
   }
-  if (kind === "usv" && !src?.resistance) out.push(["resistance: not computed", "No free-surface CFD for this hull: forward resistance is an estimate."]);
+  if (kind === "usv" && src && !src.resistance) out.push(["resistance: not computed", "No free-surface CFD for this hull: forward resistance is an estimate."]);
   return out;
 }
 const pct = r => r.p_interval && r.runs ? `${fmt((r.p_success ?? NaN) * 100, 0)}% of ${r.runs} runs (90% sure the true rate is ${fmt((r.p_interval[0] ?? NaN) * 100, 0)}–${fmt((r.p_interval[1] ?? NaN) * 100, 0)}%)` : `${fmt((r.p_success ?? NaN) * 100, 0)}%`;
@@ -338,17 +339,22 @@ const pct = r => r.p_interval && r.runs ? `${fmt((r.p_success ?? NaN) * 100, 0)}
 function showResult(m) {
   const res = m.result, ids = m.mission.drones.map(x => x.id);
   const color = id => fleet.find(f => f.id === id)?.color || COLORS[ids.indexOf(id) % COLORS.length];
-  const kindOf = id => fleet.find(f => f.id === id)?.kind || designs.find(x => x.id === m.mission.drones.find(y => y.id === id)?.design)?.kind;
   if (res.env) chips(res.env);
   const designFor = id => designs.find(x => x.id === m.mission.drones.find(y => y.id === id)?.design);
+  // what the run says of its own robot decides; the list of robots only answers for a run made before it said (and the plan never does)
+  const kinds = {};
+  for (const id of ids) kinds[id] = res.drones[id].kind || designFor(id)?.kind || (res.drones[id].track.some(r => r.z?.[0] < -2) ? "uuv" : null);      // null: unknown, drawn as a dash
+  const kindOf = id => kinds[id];
+  const capOf = id => res.drones[id].battery_wh ?? designFor(id)?.battery_wh;
+  const rate = r => res.mode === "emulator" ? "One flight" : pct(r);      // a flight of the firmware is one run: no rate
   const glyphFor = id => glyphOf({ kind: kindOf(id), layout: designFor(id)?.layout });
   // a run made before the forces were recorded has no `f` (nor speed, power, g) in its track rows: those views then say so instead of drawing nothing
   const tele = id => !!res.drones[id].track.find(r => r.f);
-  current = { m, ids, color, kindOf, glyphFor, designFor, tele, story: {}, cells: {}, tmax: Math.max(...ids.map(id => res.drones[id].track.at(-1)?.t || 0), 1) };
+  current = { m, ids, color, kindOf, glyphFor, capOf, tele, story: {}, cells: {}, tmax: Math.max(...ids.map(id => res.drones[id].track.at(-1)?.t || 0), 1) };
   const parts = [];
   if (res.fleet) {      // the answer first
-    const why = res.fleet.reasons.length ? res.fleet.reasons.slice(0, 3).map(x => `${x.reason} (${fmt((x.share ?? NaN) * 100, 0)}% of runs)`).join("; ") : "Every robot did its job and every range requirement held, in every run.";
-    const hero = verdictBlock(res.fleet, "The whole mission", `${pct(res.fleet)}. ${why}${why.endsWith(".") ? "" : "."}`);      // a reason starts with a robot's name, which is left as it is written
+    const why = res.fleet.reasons.length ? res.fleet.reasons.slice(0, 3).map(x => `${x.reason} (${fmt((x.share ?? NaN) * 100, 0)}% of runs)`).join("; ") : `Every robot did its job and every range requirement held, in every run${res.fleet.verdict === "MARGINAL" ? ", but the runs are too few to be sure" : ""}.`;
+    const hero = verdictBlock(res.fleet, "The whole mission", `${rate(res.fleet)}. ${why}${why.endsWith(".") ? "" : "."}`);      // a reason starts with a robot's name, which is left as it is written
     hero.classList.add("hero"); parts.push(hero);
   }
   if (res.mode === "emulator") parts.push(el("p", { class: "note ok" }, `Flown by real autopilot firmware: ${Object.values(res.firmware).join(", ")}`));
@@ -357,9 +363,9 @@ function showResult(m) {
   parts.push(el("h3", {}, ids.length > 1 ? "Each robot" : "The robot"));
   for (const id of ids) {
     const r = res.drones[id];
-    const legs = (r.legs || []).map(l => l.type === "goto" ? (l.eta_min_p50 != null ? `arrives in ${fmt(l.eta_min_p50, 0)} min` : "doesn't arrive") : `${l.type} within ${fmt(l.err95_m_p50, 0)} m`).join(" → ");
-    const why = r.reasons?.length ? r.reasons.slice(0, 2).map(x => x.reason).join("; ") : "did its job in every run";
-    const card = verdictBlock(r, id, `${pct(r)}. ${why[0].toUpperCase() + why.slice(1)}.`, badgesFor(designFor(id), kindOf(id), r.sources), glyph(glyphFor(id), color(id)));
+    const legs = (r.legs || []).map(l => l.type === "goto" ? (l.eta_min_p50 != null ? `arrives in ${fmt(l.eta_min_p50, 0)} min` + (l.completed > 0 && l.completed < 1 ? ` in ${fmt((l.completed ?? NaN) * 100, 0)}% of runs` : "") : "doesn't arrive") : `${l.type} within ${fmt(l.err95_m_p50, 0)} m`).join(" → ");
+    const why = r.reasons?.length ? r.reasons.slice(0, 2).map(x => x.reason).join("; ") : res.mode === "emulator" ? "did its job" : "did its job in every run";
+    const card = verdictBlock(r, id, `${rate(r)}. ${why[0].toUpperCase() + why.slice(1)}.`, badgesFor(designFor(id), kindOf(id), r.sources), glyph(glyphFor(id), color(id)));
     card.style.setProperty("--c", color(id));
     card.append(storyBlock(id, r.events), el("dl", {},
       el("div", {}, el("dt", {}, "legs"), el("dd", {}, legs || "—")),
@@ -371,21 +377,22 @@ function showResult(m) {
   parts.push(el("h3", { id: "now-head" }, "At 0:00"), el("p", { class: "hint" }, "Move the time slider under the map, press Play, or pick a moment above."), nowBlock(ids));
   parts.push(el("h3", {}, "Over time"), el("p", { class: "hint sub" }, "Depth and height"), profileChart(res, ids, color, kindOf));
   const withF = ids.filter(tele);
-  if (!withF.length) parts.push(el("p", { class: "note" }, "This run was made before speed, power and forces were recorded: run it again to get them."));
+  if (!withF.length) parts.push(el("p", { class: "note" }, res.mode === "emulator" ? "A flight of the firmware records position and attitude only: speed, power and forces are not drawn."
+    : "This run was made before speed, power and forces were recorded: run it again to get them."));
   else {
     const key = el("p", { class: "hint" }, ...withF.flatMap((id, i) => [i ? ", " : "", el("span", { class: "swatch", style: `--c:${color(id)}` }), id]));
     parts.push(el("p", { class: "hint sub" }, "Speed over the ground (m/s)"),
-      lineChart("m/s", withF.map(id => ({ rows: res.drones[id].track, get: r => r.spd, color: color(id), peak: res.drones[id].peaks?.speed_mps, name: withF.length > 1 ? id : "" }))), key.cloneNode(true));
+      lineChart("m/s", withF.map(id => ({ rows: res.drones[id].track, get: r => r.spd, color: color(id), peak: res.drones[id].peaks?.speed_mps, name: withF.length > 1 ? id : "" })), "Speed over the ground against mission time"), key.cloneNode(true));
     parts.push(el("p", { class: "hint sub" }, "Power drawn (W)"),
-      lineChart("W", withF.map(id => ({ rows: res.drones[id].track, get: r => r.pw, color: color(id), peak: res.drones[id].peaks?.power_w, name: withF.length > 1 ? id : "" }))), key);
+      lineChart("W", withF.map(id => ({ rows: res.drones[id].track, get: r => r.pw, color: color(id), peak: res.drones[id].peaks?.power_w, name: withF.length > 1 ? id : "" })), "Power drawn against mission time"), key);
     for (const id of withF) {
       const r = res.drones[id], pk = r.peaks || {};
       const jump = (label, p, unit, d) => p?.v != null && p.t != null ? el("button", { class: "link", onclick: () => jumpTo({ t: p.t }) }, `${label} ${fmt(p.v, d)}${unit === "°" ? "" : " "}${unit} at ${hms(p.t)}`) : null;
       const most = [jump("g-load", pk.g, "g", 2), jump("roll", pk.roll_deg, "°", 0)].filter(Boolean);
       parts.push(el("p", { class: "hint sub" }, `Forces on ${id} (N)`),
         lineChart("N", [{ rows: r.track, get: x => mag(x.f?.thrust), color: color(id), peak: pk.thrust_n, name: "thrust" },
-          { rows: r.track, get: x => mag(x.f?.drag), color: color(id), dash: true, peak: pk.drag_n, name: "drag" }]),
-        el("p", { class: "hint" }, "Solid: thrust. Dashed: drag. Both are sizes of the force, whatever its direction. The first 10 s are the simulation settling at launch: a spike there runs off the scale and is not counted as a peak.",
+          { rows: r.track, get: x => mag(x.f?.drag), color: color(id), dash: true, peak: pk.drag_n, name: "drag" }], `Thrust and drag on ${id} against mission time`),
+        el("p", { class: "hint" }, "Solid: thrust, from the propellers. Dashed: drag, on the hull. Both are sizes of the force, whatever its direction. Peaks are the largest of the once-a-second readings, so a spike shorter than a second can be missed. The first 10 s are the simulation settling at launch: a spike there runs off the scale and is not counted as a peak.",
           most.length ? el("span", {}, " Highest: ", ...most.flatMap((b, i) => [i ? ", " : "", b]), ".") : null));
     }
   }
@@ -448,7 +455,8 @@ function nowBlock(ids) {
   return el("div", { class: "now" }, ids.map(id => {
     const c = {}, cell = (k, label, wide) => el("div", { class: wide ? "wide" : null }, el("dt", {}, label), c[k] = el("dd", {}, "—"));
     const kind = kindOf(id);
-    const cells = [cell("pos", "position", true), cell("z", kind === "uuv" ? "depth" : kind === "uav" ? "height" : "on the water"), cell("bat", "battery")];
+    if (!current.m.result.drones[id].track.length) return el("div", { class: "nowbot", style: `--c:${color(id)}` }, el("header", {}, glyph(glyphFor(id), color(id)), id), el("p", { class: "hint" }, "No track was recorded for this robot."));
+    const cells = [cell("pos", "position", true), cell("z", kind === "uuv" ? "depth" : kind === "uav" ? "height" : kind === "usv" ? "on the water" : "depth or height"), cell("bat", "battery")];
     if (tele(id)) cells.push(cell("spd", "speed"), cell("pw", "power"), cell("thr", "thrust"), cell("drag", "drag"), cell("g", "g-load"));
     current.cells[id] = c;
     return el("div", { class: "nowbot", style: `--c:${color(id)}` }, el("header", {}, glyph(glyphFor(id), color(id)), id), el("dl", {}, cells));
@@ -456,9 +464,9 @@ function nowBlock(ids) {
 }
 function fillNow(id, r) {
   const c = current.cells[id]; if (!c) return;
-  const kind = current.kindOf(id), cap = current.designFor(id)?.battery_wh, used = r.wh?.[0];
+  const kind = current.kindOf(id), cap = current.capOf(id), used = r.wh?.[0];
   c.pos.textContent = `${fmt(r.lat?.[0], 5)}, ${fmt(r.lon?.[0], 5)}`;
-  c.z.textContent = kind === "uuv" ? withUnit(-(r.z?.[0] ?? NaN), 1, "m") : kind === "uav" ? withUnit(r.z?.[0], 1, "m") : "surface";
+  c.z.textContent = kind === "uuv" ? withUnit(Math.max(0, -(r.z?.[0] ?? NaN)), 1, "m") : kind === "uav" ? withUnit(r.z?.[0], 1, "m") : kind === "usv" ? "surface" : "—";      // a depth is never negative: a sub a few cm up reads 0.0, not -0.0
   const left = cap && used != null ? 100 - used / cap * 100 : NaN;     // the nominal run's battery is the robot's own (its scale is 1)
   c.bat.textContent = Number.isNaN(left) ? withUnit(used, 0, "Wh used") : `${fmt(left, 0)}% left`;
   c.bat.title = `${fmt(used, 1)} Wh used`;
@@ -473,7 +481,7 @@ function fillNow(id, r) {
 
 // a small chart of one quantity over mission time: one line per series, its peak marked and labelled on the line itself
 const SETTLE_S = 10;      // cafe/story.py SETTLE_S: the first seconds are the simulation settling from its starting pose
-function lineChart(unit, series) {
+function lineChart(unit, series, title) {
   const W = 380, H = 130;
   let hi = 0;
   for (const s of series) for (const r of s.rows) { const v = s.get(r); if (Number.isFinite(v) && r.t >= SETTLE_S) hi = Math.max(hi, v); }      // the axis fits the run after launch settling, as the peaks do
@@ -481,7 +489,7 @@ function lineChart(unit, series) {
   const d = hi < 5 ? 2 : hi < 50 ? 1 : 0;      // the peak labels' decimals
   const p10 = 10 ** Math.floor(Math.log10(hi * 1.1 || 1));
   hi = hi > 0 ? Math.ceil(hi * 1.1 / p10 * 2) / 2 * p10 : 1;      // the top of the axis: a round number a little above the highest value
-  const { s: svg, X, Y } = axes(W, H, 0, hi, "mission time", Number.isInteger(hi) ? 0 : hi >= 1 ? 1 : 2);
+  const { s: svg, X, Y } = axes(W, H, 0, hi, "mission time", Number.isInteger(hi) ? 0 : hi >= 1 ? 1 : 2, title);
   const placed = [];
   for (const s of series) {
     const step = Math.max(1, Math.floor(s.rows.length / 400));
@@ -530,13 +538,14 @@ function scrub(t) {
   const pos = {};
   for (const id of ids) {
     const r = rowAt(res.drones[id].track, t);
+    if (!r) continue;      // no track was recorded for this robot
     fillNow(id, r);
     pos[id] = [r.lat[0], r.lon[0], r.z[0]];
-    const where = kindOf(id) === "uuv" ? `${fmt(-(r.z[0] ?? NaN), 0)} m deep` : kindOf(id) === "uav" ? `${fmt(r.z[0], 0)} m up` : "on the surface";
+    const kind = kindOf(id), where = kind === "uuv" ? `${fmt(Math.max(0, -(r.z[0] ?? NaN)), 0)} m deep` : kind === "uav" ? `${fmt(r.z[0], 0)} m up` : kind === "usv" ? "on the surface" : "";
     // the drawing is turned to the simulated heading (yaw, degrees clockwise from north), which is not always the way it is drifting
     L.marker(pos[id].slice(0, 2), { keyboard: false, icon: L.divIcon({ className: "veh", iconSize: [30, 30], iconAnchor: [15, 15],
       html: `<svg viewBox="-14 -14 28 28" style="color:${color(id)};transform:rotate(${(r.yaw?.[0] ?? 0).toFixed(0)}deg)"><use href="#g-${glyphFor(id)}" x="-14" y="-14" width="28" height="28"/></svg>` }) })
-      .bindTooltip(`${id}, ${where}`).addTo(layers.now);
+      .bindTooltip(where ? `${id}, ${where}` : id).addTo(layers.now);
   }
   for (const lk of res.links || []) {
     const a = pos[lk.a], b = pos[lk.b]; if (!a || !b) continue;
@@ -556,12 +565,12 @@ $("#play").onclick = () => {
   let last = performance.now(), t = +$("#tslider").value * current.tmax;
   if (t >= current.tmax) t = 0;
   const speed = Math.max(current.tmax / 40, 1);    // the whole mission plays in ~40 s
-  (function loop(now) { if (!playing) return; t = Math.min(t + (now - last) / 1000 * speed, current.tmax); last = now; scrub(t); if (t < current.tmax) requestAnimationFrame(loop); else { playing = false; $("#play").textContent = "Play"; } })(last);
+  (function loop(now) { if (!playing || !current) return; t = Math.min(t + (now - last) / 1000 * speed, current.tmax); last = now; scrub(t); if (t < current.tmax) requestAnimationFrame(loop); else { playing = false; $("#play").textContent = "Play"; } })(last);
 };
 
 // small SVG time-series charts: x = mission time, a cursor line follows the scrubber
-function axes(W, H, ylo, yhi, label, d = 0) {
-  const s = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "tchart" });
+function axes(W, H, ylo, yhi, label, d = 0, title = label) {
+  const s = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "tchart", role: "img", "aria-label": title });
   const T = current?.tmax || 1;
   const X = t => 40 + (t / T) * (W - 50), Y = v => 8 + (1 - (v - ylo) / ((yhi - ylo) || 1)) * (H - 26);
   s.append(svgEl("line", { x1: 40, x2: W - 10, y1: H - 18, y2: H - 18, class: "axis" }));
@@ -574,7 +583,7 @@ function cursor(s, X, H, W) { s.append(svgEl("line", { x1: X(0), x2: X(0), y1: 4
 function linkCard(lk) {
   const tl = lk.timeline, W = 380, H = 120;
   const hi = Math.max(lk.max_m * 1.4, ...(tl.p90.length ? tl.p90 : [0]), ...(tl.nominal.length ? tl.nominal : [0]));
-  const { s, X, Y, txt } = axes(W, H, 0, hi, "separation (m)");
+  const { s, X, Y, txt } = axes(W, H, 0, hi, "separation (m)", 0, `Distance between ${lk.a} and ${lk.b} against mission time, limit ${lk.max_m} m`);
   s.append(svgEl("rect", { x: 40, y: 8, width: W - 50, height: Math.max(Y(lk.max_m) - 8, 0), class: "toofar" }));
   if (tl.t.length) {
     const band = tl.t.map((t, i) => `${X(t)},${Y(tl.p90[i])}`).join(" ") + " " + tl.t.map((t, i) => `${X(t)},${Y(tl.p10[i])}`).reverse().join(" ");
@@ -600,7 +609,7 @@ function profileChart(res, ids, color, kindOf) {
   let lo = 0, hi = 0;
   for (const id of ids) for (const r of res.drones[id].track) { lo = Math.min(lo, r.z[0]); hi = Math.max(hi, r.z[0]); }
   hi = Math.max(hi * 1.1, 5); lo = Math.min(lo * 1.1, -5);
-  const { s, X, Y } = axes(W, H, lo, hi, "height above sea level (m); below 0 is depth");
+  const { s, X, Y } = axes(W, H, lo, hi, "height above sea level (m); below 0 is depth", 0, "Depth and height of each robot against mission time");
   s.insertBefore(svgEl("rect", { x: 40, y: Y(0), width: W - 50, height: Math.max(Y(lo) - Y(0), 0), class: "sea" }), s.firstChild);
   s.append(svgEl("line", { x1: 40, x2: W - 10, y1: Y(0), y2: Y(0), class: "surface" }));
   for (const id of ids) {
@@ -608,7 +617,7 @@ function profileChart(res, ids, color, kindOf) {
     s.append(svgEl("polyline", { points: tr.filter((_, i) => i % step === 0).map(r => `${X(r.t)},${Y(r.z[0])}`).join(" "), fill: "none", stroke: color(id), "stroke-width": 1.8 }));
   }
   cursor(s, X, H, W);
-  return el("div", { class: "linkcard" }, s, el("p", { class: "hint" }, ...ids.flatMap((id, i) => [i ? ", " : "", el("span", { class: "swatch", style: `--c:${color(id)}` }), `${id} (${KIND[kindOf(id)] || ""})`])));
+  return el("div", { class: "linkcard" }, s, el("p", { class: "hint" }, ...ids.flatMap((id, i) => [i ? ", " : "", el("span", { class: "swatch", style: `--c:${color(id)}` }), `${id}${KIND[kindOf(id)] ? ` (${KIND[kindOf(id)]})` : ""}`])));
 }
 
 // ---------------------------------------------------------------- hangar
@@ -616,7 +625,7 @@ let designTimer = null, shapeDefs = null, shown = null, shownAt = null;      // 
 const stateOf = id => { const d = designs.find(x => x.id === id); return d ? `${d.status} ${d.step}` : null; };
 async function loadDesigns() {
   designs = await api("/api/designs");
-  $("#designs").replaceChildren(...designs.map(d => el("div", { class: `design${d.id === shown ? " on" : ""}`, "data-id": d.id, role: "button", tabindex: 0, onclick: () => showDesign(d.id), onkeydown: e => e.key === "Enter" && showDesign(d.id) },
+  $("#designs").replaceChildren(...designs.map(d => el("div", { class: `design${d.id === shown ? " on" : ""}`, "data-id": d.id, role: "button", tabindex: 0, onclick: () => showDesign(d.id), onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showDesign(d.id); } } },
     el("span", { class: "badge" }, glyph(glyphOf(d))),
     el("div", {}, el("div", { class: "dname" }, d.name, d.sample ? el("span", { class: "tag" }, "example") : null), el("div", { class: "meta" }, `${KIND[d.kind]}, ${fmt(d.mass, 1)} kg, ${d.power_w} W, ${d.battery_wh} Wh`)),
     el("span", { class: `state ${d.status}` }, d.status === "running" ? d.step : d.status === "done" ? "ready" : d.status),
@@ -804,7 +813,7 @@ function renderSitl(missionId) {
           const all = Object.entries(e.result.drones).flatMap(([k, d]) => (d.autopilot_messages || []).map(m => `${k} t=${m.t}s  ${m.text}`));
           msgs.textContent = all.join("\n"); msgs.hidden = !all.length;
           $("#emu-detail").replaceChildren(el("p", {}, "The run flown by the firmware is open on the Mission page: ", el("a", { href: "#plan" }, "see it there"), "."));
-          location.hash = "plan"; showResult({ id, kind: "emulation", mission: e.mission, result: e.result });
+          location.hash = "plan"; route(); chart.invalidateSize(); showResult({ id, kind: "emulation", mission: e.mission, result: e.result });
           break;
         }
         status.textContent = `${st.step || st.state}, ${Math.round((st.progress || 0) * 100)}%`;
