@@ -20,8 +20,7 @@ def kinds(ev):
 def test_leg_change_gives_arrive_and_next_leg():
     tr = [row(0), row(60, wh=10), row(120, leg=1, wh=20, lon=-94.99), row(300, leg=2, wh=30, lon=-94.99)]
     ev = story.events(tr, LEGS, "usv", WH, 0.15)
-    assert [e["t"] for e in ev] == sorted(e["t"] for e in ev)
-    assert kinds(ev)[0] == "start"
+    assert [(e["t"], e["kind"]) for e in ev] == [(0, "start"), (0, "leg"), (120, "arrive"), (120, "leg"), (300, "arrive"), (300, "battery"), (300, "end")], ev
     texts = {e["kind"]: e["text"] for e in ev if e["t"] == 120}
     assert texts["arrive"] == "Reaches waypoint 1 after 2 min; battery 80% left", texts
     assert texts["leg"] == "Holds position for 3 min", texts
@@ -69,11 +68,20 @@ def test_full_power_stretches_and_peaks():
     tr = [row(t, thr=1.0 if (t < 30 or 100 <= t < 105 or 200 <= t < 220) else 0.5, g=2.5 if t == 10 else 1.0) for t in range(0, 300, 5)]
     ev = story.events(tr, LEGS, "usv", WH, 0.15)
     lim = [(e["t"], e["text"]) for e in ev if e["kind"] == "limit"]
-    assert lim == [(0, "Motors at full power: it cannot go faster here"), (30, "Motors ease off full power"),
-                   (200, "Motors at full power: it cannot go faster here"), (220, "Motors ease off full power")], lim   # 5 s stretch is not a limit
-    p = story.peaks(tr)
-    assert p["thrust_n"] == dict(v=5.0, t=10.0) and p["drag_n"]["v"] == 1.0 and p["power_w"]["v"] == 50.0 and p["speed_mps"]["v"] == 1.0
-    assert p["g"] == dict(v=2.5, t=10.0)
+    assert lim == [(0, "A motor is at full power"), (30, "No motor is at full power any more"),
+                   (200, "A motor is at full power"), (220, "No motor is at full power any more")], lim   # 5 s stretch is not a limit
+    assert story.peaks(tr)["g"] == dict(v=2.5, t=10.0)
+
+
+def test_each_peak_is_found_at_its_own_row():
+    """Every series varies along the track and peaks at a different second (a peak read from the wrong row or the wrong key fails)."""
+    def tele(t):
+        r = row(t, thr=0.5, f=dict(thrust=[t % 7, 0, 0], drag=[0, -(t % 23), 0], fluid=[0, 0, -9], wind=[0, 0, 0]), g=1 + (t % 13) / 10)
+        r.update(spd=(t % 17) / 10, pw=float(t % 19))
+        return r
+    p = story.peaks([tele(t) for t in range(0, 60)])
+    assert p["thrust_n"] == dict(v=6.0, t=13.0) and p["drag_n"] == dict(v=22.0, t=22.0) and p["g"] == dict(v=2.2, t=12.0), p
+    assert p["speed_mps"] == dict(v=1.6, t=16.0) and p["power_w"] == dict(v=18.0, t=18.0), p
 
 
 def test_more_than_three_stretches_are_counted():

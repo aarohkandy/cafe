@@ -35,11 +35,12 @@ def _key(*a):
 
 def currents(t0, hours, lat_range, lon_range, max_depth=250.0):
     """-> dict(t_s [seconds after t0], depth [m, positive down], lat, lon (0-360), u, v [t, depth, lat, lon] m/s,
-    floor [lat, lon] approximate seafloor depth (nan = deeper than max_depth))."""
+    floor [lat, lon] seafloor depth as the model's last wet level (nan = deeper than max_depth))."""
     out = _hycom("uv3z", dict(u="water_u", v="water_v"), "hycom", t0, hours, lat_range, lon_range, max_depth)
-    # seafloor: first depth level that is missing everywhere in time
+    # seafloor: the last level above the first one missing everywhere in time. The real bottom lies between the two; the last wet level is the
+    # conservative reading (the first dry one let a sub go up to a level gap, 25 to 50 m below 100 m, into the bottom). Land (no wet level) stays level 0.
     wet = ~np.isnan(out["u"]).all(0)                        # [depth, lat, lon]
-    out["floor"] = np.where(wet.all(0), np.nan, out["depth"][np.argmin(wet, axis=0)])
+    out["floor"] = np.where(wet.all(0), np.nan, out["depth"][np.maximum(np.argmin(wet, axis=0) - 1, 0)])
     return out
 
 

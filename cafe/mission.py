@@ -260,8 +260,9 @@ class World:
                 if k == "uav":
                     w = np.column_stack([e["wind_ne"], np.zeros(B)])
                     sp = np.linalg.norm(w, axis=1)
+                    air = np.linalg.norm(dyn.bmv(dyn.quat_to_R(d.st.q), d.st.v) - w, axis=1)     # Dryden's L / V wants the airspeed, not the wind
                     # W20 (20 ft) from U10 by the same log profile (~0.95 U10 over the sea)
-                    g = self.gusts[d.id].step(d.dt, -d.st.p[:, 2], np.hypot(*e["wind10_ne"].T) * 0.95, sp)
+                    g = self.gusts[d.id].step(d.dt, -d.st.p[:, 2], np.hypot(*e["wind10_ne"].T) * 0.95, air)
                     along = w / np.maximum(sp, 1e-6)[:, None]
                     cross = np.column_stack([-along[:, 1], along[:, 0], np.zeros(B)])
                     flow = w + g[:, :1] * along + g[:, 1:2] * cross + np.column_stack([np.zeros((B, 2)), -g[:, 2]])
@@ -279,6 +280,7 @@ class World:
                 if acc is not None and not deep:
                     envd["flow_acc_ned"] = acc
                 parked = d.done
+                driven = d.st.alive & ~parked          # dyn.step zeroes a dead robot's command, and a parked one is put back: neither flies with it
                 if parked.any():
                     keep = (d.st.p.copy(), d.st.v.copy(), d.st.w.copy(), d.st.q.copy(), d.st.energy_wh.copy())
                 d.last, d.last_cmd = d.dyn.step(d.st, cmd, envd, d.dt, None if deep else d.waves), cmd
@@ -286,7 +288,8 @@ class World:
                     # finished drones are recovered/landed: frozen where they finished, no more battery use
                     for arr, old in zip((d.st.p, d.st.v, d.st.w, d.st.q, d.st.energy_wh), keep):
                         arr[parked] = old[parked]
-                d.sat += (np.abs(cmd).max(1) > 0.98) * d.dt
+                if d.dyn.a_prop.any():                 # propellers only: a glider's pump (always +-1) and a fin hard over are not "full power"
+                    d.sat += (driven & (np.abs(cmd[:, d.dyn.a_prop]).max(1) > 0.98)) * d.dt
                 _advance_legs(d, dist, B, self.by_id)
             _limits(d)
         self.t = t = t + TICK
@@ -515,7 +518,7 @@ def _advance_legs(d, dist, B, by_id):
         fin = on & (dist < l["tol_m"]) if l["type"] == "goto" else on & (t - d.leg_t0 >= l["minutes"] * 60)
         if fin.any():
             d.arrive[i, fin] = t
-            if l["type"] == "goto":
+            if l["type"] in ("goto", "follow"):        # "hold there" after a follow holds where the follow ended
                 d.hold_at[fin] = d.st.p[fin]
             d.leg[fin] += 1; d.leg_t0[fin] = t
     if abs(t - round(t)) < d.dt / 2:      # hold/follow errors at ~1 Hz, after 30 s settle
@@ -557,7 +560,7 @@ def _limits(d):
         st.alive &= ~capsized
     floor = d.env.get("floor") if isinstance(d.env, dict) else None
     if v.kind == "uuv" and floor is not None:
-        first(st.p[:, 2] > floor - 2.0, f"hit the seafloor (about {np.nanmin(floor):.0f} m deep here)")
+        first(st.p[:, 2] > floor - 2.0, f"hit the seafloor (the ocean model's last wet level here is about {np.nanmin(floor):.0f} m)")
     crush, rated = v.limits.get("crush_depth_m"), v.limits.get("rated_depth_m")
     if v.kind == "uuv" and crush:
         first(st.p[:, 2] > crush, f"went below predicted collapse depth ({crush:.0f} m)")
@@ -597,18 +600,25 @@ def _advice(d, why, cap, reserve, mission):
 
 
 def _telemetry(d):
-    """The nominal run's (sample 0) speed, power, g-load, throttle and body-frame forces at this instant, for the 1 Hz track. A finished (parked) or
-    dead robot is held where it stopped and not driven: its forces, power and speed are zero and it has no g-load reading (None)."""
+    """The nominal run's (sample 0) speed, power, g-load, throttle and body-frame forces at this instant, for the 1 Hz track. A finished (parked) robot
+    and a dead quad are held where they stopped (`World.tick`, `dyn.step`): their forces, power and speed are zero and they have no g-load reading (None).
+    A dead boat or sub is still in the water and drifts with zero command: its speed, g-load and forces are what the physics gives, its power is 0
+    (no energy is drawn) and so is its throttle. `spd` is the horizontal speed over the ground (world frame), `spd_w` the 3-D speed through the fluid.
+    `thr` is the largest propeller command, None for a robot with no propeller (a glider)."""
     z3 = [0.0, 0.0, 0.0]
     stop = {} if d.stopped or not d.fail[0] else dict(stop=str(d.fail[0]))     # the row where the nominal run first failed
     d.stopped = d.stopped or bool(stop)
     if d.last is None:
         return stop
-    run = bool(d.st.alive[0]) and not bool(d.done[0])
-    f = {k: np.round(d.last["forces"][k][0], 2).tolist() if run else z3 for k in ("thrust", "drag", "fluid", "wind")}
-    return dict(spd=round(float(np.linalg.norm(d.st.v[0])), 2) if run else 0.0, spd_w=round(float(np.linalg.norm(d.last["v_r"][0])), 2) if run else 0.0,
-                pw=round(float(d.last["power"][0]), 1) if run else 0.0, g=round(float(np.linalg.norm(d.st.accel_body[0])) / G, 3) if run else None,
-                thr=round(float(np.abs(d.last_cmd[0]).max()), 3) if run else 0.0, f=f, **stop)
+    alive = bool(d.st.alive[0])
+    held = bool(d.done[0]) or (not alive and d.veh.kind == "uav")
+    P = d.dyn.a_prop
+    thr = (round(float(np.abs(d.last_cmd[0][P]).max()), 3) if alive and not held else 0.0) if P.any() else None
+    f = {k: np.round(d.last["forces"][k][0], 2).tolist() if not held else z3 for k in ("thrust", "surf", "drag", "fluid", "wind")}
+    v = dyn.bmv(dyn.quat_to_R(d.st.q[0]), d.st.v[0])                              # world (NED) velocity
+    return dict(spd=round(float(np.hypot(v[0], v[1])), 2) if not held else 0.0, spd_w=round(float(np.linalg.norm(d.last["v_r"][0])), 2) if not held else 0.0,
+                pw=round(float(d.last["power"][0]), 1) if alive and not held else 0.0,
+                g=round(float(np.linalg.norm(d.st.accel_body[0])) / G, 3) if not held else None, thr=thr, f=f, **stop)
 
 
 def _summary(d, mission, t_end):
@@ -633,7 +643,7 @@ def _summary(d, mission, t_end):
             per = np.array([np.nanpercentile(e[:, b], 95) if np.isfinite(e[:, b]).any() else np.nan for b in range(B)])
             info["err95_m_p50"] = float(np.nanmedian(per)) if np.isfinite(per).any() else None
             info["err95_m_nominal"] = float(per[0]) if np.isfinite(per[0]) else None
-            bad = np.nan_to_num(per, nan=np.inf) > l["tol_m"]
+            bad = np.nan_to_num(per, nan=-np.inf) > l["tol_m"]          # no error point (a leg of 30 s or less: the settling time) is not judged
             why = np.where((why == "") & bad, f"{l['type']} error over {l['tol_m']:.0f} m", why)
         legs.append(info)
     if v.kind == "usv":
@@ -665,7 +675,7 @@ def _summary(d, mission, t_end):
         legs=legs, battery_left_p50=float(np.median(left)), battery_left_p10=float(np.percentile(left, 10)),
         energy_wh_p50=float(np.median(d.st.energy_wh)), max_depth_m=float(np.max(d.max_depth)) if v.kind == "uuv" else None,
         max_roll_deg_p50=float(np.median(d.max_roll)), hs_p50=float(np.median(d.hs)),
-        cruise_mps=float(d.ap.v_cruise[0]), max_mps=float(d.ap.v_max),
+        cruise_mps=float(d.ap.v_cruise[0]), max_mps=float(d.ap.v_max), kind=v.kind, battery_wh=float(cap[0]),
         saturated_frac=float(np.median(d.sat) / max(t_end, 1)),
         sources=v.sources, track=d.track, events=story.events(d.track, d.legs, v.kind, float(cap[0]), reserve, str(d.fail[0]), t_end),
         peaks=story.peaks(d.track))
