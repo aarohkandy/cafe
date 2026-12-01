@@ -784,8 +784,9 @@ class _Sim1:
         q = np.asarray(self.q, float)[:, 0]
         qn = _qm(_qm(_QC, q), _QB)
         v, w, sf, p = (np.asarray(x, float)[:, 0] for x in (self.v, self.w, self.sf, self.p))
+        ab = [float(sf @ np.asarray(e, float)) for e in _axes(q)]       # `sf` is world (ENU): into the body (FLU), then FRD (final review G-1)
         volt = float(self.volt[0])
-        return (json.dumps(dict(timestamp=self.t, imu=dict(gyro=[w[0], -w[1], -w[2]], accel_body=[sf[0], -sf[1], -sf[2]]),
+        return (json.dumps(dict(timestamp=self.t, imu=dict(gyro=[w[0], -w[1], -w[2]], accel_body=[ab[0], -ab[1], -ab[2]]),
                                 position=[p[1], p[0], -p[2]], quaternion=qn.tolist(), velocity=[v[1], v[0], -v[2]],
                                 battery=dict(voltage=volt, current=float(self.pe[0]) / volt))) + "\n").encode()
 

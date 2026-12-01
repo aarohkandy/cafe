@@ -17,7 +17,7 @@ Walls: ingest 236 s, stage 1 393 s, stage 3 2,975 s (its share 4,019.7 s), stage
 | Speed | 0.96846^-0.5 = 1.0161 (computed from the mean; not read from stage 1b) |
 | `hull`, `hull_fs` | not used, with the box-keel reason; `hull_fs` was not run in any of the three windows (refused at plan time: 118 min needed against 0.0 min left of the 67 min stage-3 share; plan `fs.fit` 0, `fs.share_s` 0) |
 
-These are the numbers of the stand-alone case `hr_real1` (DECISIONS 1109) to four figures. The plan fitted three RANS cases (need 1,083.75 s for each glider and 570 s for the USV, 2,737.5 s held) after the FEA hold of 1,282.2 s.
+The coefficients (cd, the ratio, the share, the multiplier and sigma) and the GCI are those of the stand-alone case `hr_real1` (DECISIONS 1108, 1109) to four figures; the iteration count, the iterative scatter and the cell counts are not (`hr_real1`: 251 iterations, scatter 1.71e-5, 1,888,769 and 286,507 cells), as two runs of the solver differ (final review F-5). The plan fitted three RANS cases (need 1,083.75 s for each glider and 570 s for the USV, 2,737.5 s held) after the FEA hold of 1,282.2 s.
 
 ## Verdicts (512 members)
 

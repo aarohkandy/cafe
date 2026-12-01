@@ -935,12 +935,14 @@ CONTRIB_ELLIPSOID = "The CFD geometry is a set of ellipsoids from a few yaml dim
 CONTRIB_USV = ("The USV's CFD is its bare hull as an ellipsoid with no keel, no waves, no leeway and no heel: it scales the hull's viscous term at one "
                "window's speed, and the rest of its drag stays the model's.")
 CONTRIB_UAS = "The UAS is out: its window is the frame without rotors."
+CONTRIB_CAPTION = ("What a yes means. CFD: the refit in stage 1b used the vehicle's CFD (a link: that of one of its ends). FEA: a hull FEA ran; it does "
+                   "not change the verdict. Emulator: it answered a fix candidate.")         # final review F-1: the table had no caption
 
 
 def _contribution_html(c: dict[str, Any]) -> str:
     rows = "".join(f"<tr><td>{html.escape(i)}" + "".join(f"<td>{'yes' if r[k] else 'no'}" for k in ("cfd", "fea", "emulator")) + "</tr>"
                    for i, r in c["rows"].items())
-    return (f"<div class=scroll><table><tr><th>Vehicle or link<th>CFD<th>FEA<th>Emulator</tr>{rows}</table></div>"
+    return (f"<p>{html.escape(CONTRIB_CAPTION)}</p><div class=scroll><table><tr><th>Vehicle or link<th>CFD<th>FEA<th>Emulator</tr>{rows}</table></div>"
             + "".join(f"<p class=muted>{html.escape(x)}</p>" for x in c["statements"]))
 
 
@@ -1146,11 +1148,14 @@ def _env(mission: dict[str, Any], env: Any, res: dict[str, Any] | None, wins: di
         name, unit = FORCING[cls[vid]]
         src = f"windows/windows.json {vid}"
         rs = ((res or {}).get("vehicles") or {}).get(vid, {}).get("surfaced") if cls[vid] == "glider" else None       # round 16, M-8: share of time seen
+        fa = sorted(ws[0].get("failed_at", [])) if ws else []          # `s_windows` writes one list per vehicle into each of its windows
         forcing[vid] = dict(quantity=name, windows=[
             dict(t=tnum(w["t"], wref, f"{src}[{i}].t"),
-                 forcing=num(w["stress"], unit, wref, f"{src}[{i}].stress (queried by the windows stage)", basis=w["basis"]),
-                 failed_at=[tnum(x, wref, f"{src}[{i}].failed_at") for x in w.get("failed_at", [])])
+                 forcing=num(w["stress"], unit, wref, f"{src}[{i}].stress (queried by the windows stage)", basis=w["basis"]))
             for i, w in enumerate(ws)],
+            failed=None if not fa else dict(n=num(len(fa), "members", wref, f"{src}[0].failed_at (count)"),         # final review H-4: the count and the
+                                            first=tnum(fa[0], wref, f"{src}[0].failed_at (first)"),                # ends, not every instant under every window
+                                            last=tnum(fa[-1], wref, f"{src}[0].failed_at (last)")),
             surfaced=None if rs is None else num(float(np.mean(np.asarray(rs, float))), "fraction", tr.ref("stage1b", output="res.pkl"),
                                                  f"stage1b/res.pkl vehicles.{vid}.surfaced (mean over records and members)"))
     out: dict[str, Any] = dict(forcing_at_windows=forcing if wins else {}, forcing_missing=NO_WINDOWS if wins is None else None, vehicles={})
@@ -2010,10 +2015,12 @@ def _env_html(env: dict[str, Any]) -> str:
         h += (f"<p><b>{e(vid)}</b>: 10 m wind {_n(d['wind10'])}; Hs {_n(d['hs'])}; surface current {_n(d['current'])}; at times {_n(d['t'])}."
               + (f" {e(d['dropped'][0].upper() + d['dropped'][1:])}." if d.get("dropped") else "") + "</p>")
     for vid, d in env["forcing_at_windows"].items():
-        rows = "; ".join(f"{_n(w['t'])}: {_n(w['forcing'])} ({e(w['forcing']['basis'])})"
-                         + (f"; those members failed at {', '.join(_n(x) for x in w['failed_at'])}" if w["failed_at"] else "") for w in d["windows"])
+        rows = "; ".join(f"{_n(w['t'])}: {_n(w['forcing'])} ({e(w['forcing']['basis'])})" for w in d["windows"])
+        fl = d.get("failed")
         h += (f"<p><b>{e(vid)}</b>, {e(d['quantity'])} at the worst windows (each window is the record of the strongest analysis-field forcing; "
-              f"it is not the instant a member failed): {rows}.</p>")
+              f"it is not the instant a member failed): {rows}."
+              + (f" {_n(fl['n'])} failed in all, the first at {_n(fl['first'])} and the last at {_n(fl['last'])}." if fl else "")
+              + "</p>")
         if d.get("surfaced"):
             h += (f"<p class=muted>A glider sees this surface current only while it is at the surface: it surfaced {_n(d['surfaced'])} of the run (the mean "
                   "over all records and members, not the share of this window); "

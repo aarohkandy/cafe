@@ -1706,8 +1706,10 @@ def test_the_worst_window_forcing_is_labelled_as_the_analysis_field_and_names_wh
     report.write(run, m, plan)
     rep, t = load(run), plain((run / "report" / "index.html").read_text())
     w = rep["environment"]["forcing_at_windows"]["glider_eq"]["windows"]
-    assert [x["utc"] for x in w[0]["failed_at"]] == ["2023-03-01 14:00:00Z", "2023-03-02 18:00:00Z"] and w[1]["failed_at"] == []
-    assert "(analysis-field forcing at the failed members' tracks, before the member perturbations); those members failed at 2023-03-01 14:00:00Z" in t
+    fl = rep["environment"]["forcing_at_windows"]["glider_eq"]["failed"]                   # final review H-4: the count and the ends, once per vehicle
+    assert (fl["n"]["value"], fl["first"]["utc"], fl["last"]["utc"]) == (2, "2023-03-01 14:00:00Z", "2023-03-02 18:00:00Z") and "failed_at" not in w[0]
+    assert "(analysis-field forcing at the failed members' tracks, before the member perturbations); " in t
+    assert "2 members failed in all, the first at 2023-03-01 14:00:00Z and the last at 2023-03-02 18:00:00Z." in t
     assert "each window is the record of the strongest analysis-field forcing; it is not the instant a member failed" in t
     assert "(failed members)" not in t and report.check_traceability(rep) == []
     assert report.check_rendered(rep, (run / "report" / "index.html").read_text()) == []

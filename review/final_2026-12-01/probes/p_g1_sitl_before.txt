@@ -1,0 +1,1 @@
+proot_run: pinned to cores 15,16 (PM_CPUS=2), pools of 2 threads

@@ -1601,7 +1601,7 @@ def s_emulator(ctx: Context, L: Ledger) -> None:
     meta = dict(run_id=digest(str(ctx.run_dir.resolve()))[:12], mission=ctx.mission["name"], git_sha=ledger.git_sha(), code_digest=ctx.code_digest,
                 mission_hash=whatif.mission_hash(ctx.mission))
     rows = whatif.vehicle_rows(ctx.mission, res, ctx.env, fid, meta)
-    if hasattr(ctx.env, "use_3d"):       # a UAS base row of `res` flew in the 3-D wind, its variants' rows in the 10 m profile: it is made again as theirs are
+    if whatif.has_3d_wind(ctx.env):      # a UAS base row of `res` flew in the 3-D wind, its variants' rows in the 10 m profile: it is made again as theirs are
         base_members = list(range(ctx.plan["batch"]))
         two_d = {r["vehicle"]: r for vid, v in res["vehicles"].items() if v["class"] == "uas"
                  for r in whatif.run_variant(whatif.solo(ctx.mission, vid), ctx.env, base_members, seed, pri, marg, scales, fid, meta, "base")[0]}

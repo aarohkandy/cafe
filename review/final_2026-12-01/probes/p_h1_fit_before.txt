@@ -1,0 +1,43 @@
+== lift 4 m -> 10 m on the mooring samples (speed >= 1 m/s); coare = samples with AIRT, RH and SST within the gap
+T0N165E: z 4.0 m, samples >= 1 m/s 828, with air state 828; lift median 1.04048 mean 1.04296; neutral median 1.07569; coare/neutral - 1 median -0.03159; qair(p Pa) median 0.000266, qair(p mb) median 0.019989; air T median 28.42 C, RH 0.828, SST-air +0.47 K
+T0N170W: z 4.0 m, no air state: neutral lift median 1.07677
+T0N180W: z 4.0 m, samples >= 1 m/s 865, with air state 865; lift median 1.05158 mean 1.05272; neutral median 1.07755; coare/neutral - 1 median -0.02410; qair(p Pa) median 0.000258, qair(p mb) median 0.019429; air T median 27.14 C, RH 0.860, SST-air +0.32 K
+T2N165E: z 4.0 m, samples >= 1 m/s 845, with air state 845; lift median 1.04044 mean 1.04154; neutral median 1.07586; coare/neutral - 1 median -0.03160; qair(p Pa) median 0.000265, qair(p mb) median 0.019982; air T median 28.47 C, RH 0.826, SST-air +0.39 K
+T2N170W: z 4.0 m, no air state: neutral lift median 1.07783
+T2N180W: z 4.0 m, no air state: neutral lift median 1.07736
+T2S165E: z 4.0 m, no air state: neutral lift median 1.07513
+T2S170W: z 4.0 m, no air state: neutral lift median 1.07675
+T2S180W: z 4.0 m, no air state: neutral lift median 1.07676
+T5N165E: z 4.0 m, samples >= 1 m/s 859, with air state 467; lift median 1.04616 mean 1.04602; neutral median 1.07590; coare/neutral - 1 median -0.02764; qair(p Pa) median 0.000270, qair(p mb) median 0.020359; air T median 28.81 C, RH 0.822, SST-air +0.42 K
+T5N180W: z 4.0 m, samples >= 1 m/s 865, with air state 865; lift median 1.04599 mean 1.04717; neutral median 1.07622; coare/neutral - 1 median -0.02791; qair(p Pa) median 0.000266, qair(p mb) median 0.020023; air T median 27.98 C, RH 0.867, SST-air +0.47 K
+T5S165E: z 4.0 m, samples >= 1 m/s 853, with air state 853; lift median 1.05202 mean 1.05153; neutral median 1.07858; coare/neutral - 1 median -0.02472; qair(p Pa) median 0.000262, qair(p mb) median 0.019718; air T median 28.38 C, RH 0.822, SST-air +0.92 K
+T5S170W: z 4.0 m, no air state: neutral lift median 1.07574
+T5S180W: z 4.0 m, samples >= 1 m/s 865, with air state 865; lift median 1.04467 mean 1.04579; neutral median 1.07573; coare/neutral - 1 median -0.02882; qair(p Pa) median 0.000245, qair(p mb) median 0.018409; air T median 27.99 C, RH 0.776, SST-air +0.68 K
+POOLED coare samples 5588: lift median 1.04722 mean 1.04691; neutral median 1.07659; coare/neutral - 1: median -0.02704, 10th -0.04054, 90th -0.01948; q (p in mb) median 0.01977
+== the fit, as pipeline._tao makes it
+compare ALL: n 1927 speed_bias +0.46922 speed_rmse 1.66898 dir_bias -6.2387 dir_rmse 27.0569
+wind_speed_bias mean -0.45997 persistent 0.56886 hi95 0.95721; noise 1.46085 tau_h 5.5232 moorings 14
+wind_direction_bias mean +6.37970 persistent 5.24557 hi95 12.15289; noise 24.63168 tau_h 8.6318 moorings 14
+  T0N165E speed_bias +0.66539
+  T0N170W speed_bias +0.28317
+  T0N180W speed_bias +0.86766
+  T2N165E speed_bias +0.95448
+  T2N170W speed_bias -0.03211
+  T2N180W speed_bias +0.50102
+  T2S165E speed_bias +0.07316
+  T2S170W speed_bias +0.62721
+  T2S180W speed_bias +0.81635
+  T5N165E speed_bias +1.14191
+  T5N180W speed_bias +0.81493
+  T5S165E speed_bias -1.48224
+  T5S170W speed_bias +0.09307
+  T5S180W speed_bias +1.11559
+hr1 stored wind_speed_bias mean -0.45997 value 0.56886
+== the receipts' COARE rows (6 m/s at 4 m, air = SST = 301.15 K, P 101000 Pa to coare35), both pressures given to qair
+rh 0.98 qair p 101000.0: q 0.00031 zeta(4 m) -0.1811 L -22.09 hlb 575.3 lift10/4 1.05407
+rh 0.98 qair p   1010.0: q 0.02323 zeta(4 m) +0.0018 L +2207.66 hlb 0.0 lift10/4 1.07970
+rh 0.8 qair p 101000.0: q 0.00025 zeta(4 m) -0.1815 L -22.04 hlb 576.8 lift10/4 1.05405
+rh 0.8 qair p   1010.0: q 0.01891 zeta(4 m) -0.0344 L -116.29 hlb 97.9 lift10/4 1.06844
+neutral lift at 6 m/s: 1.07845
+Cdn10 receipt with qair p 101000.0: max rel diff 0.00618 (tol 0.05)
+Cdn10 receipt with qair p 1010.0: max rel diff 0.00662 (tol 0.05)

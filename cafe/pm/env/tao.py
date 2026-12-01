@@ -20,9 +20,13 @@ Height adjustment, method="log": the neutral logarithmic profile u(z) = (u*/kapp
 sea-state-free roughness z0 = alpha u*^2/g + 0.11 nu/u*, alpha = 0.0017 U10n - 0.005 (floored at 0, U10n capped at 19 m/s;
 Edson et al. 2013, J. Phys. Oceanogr. 43, 1589; 0.11 nu/u* from Smith 1988, J. Geophys. Res. 93, 15467), nu = 1.5e-5 m2/s,
 solved with u* and U10n by fixed point. It lifts the measured wind as if the air were neutral; the equatorial boundary layer
-is usually unstable, so it overstates the 4 -> 10 m shear by 2-3 % at 6 m/s (measured against COARE, see receipts).
+is usually unstable, so its 4 -> 10 m lift is larger than COARE's: by 0.9 % at 6 m/s with 80 % humidity and no air-sea temperature difference
+(the receipts' context row), and by a median 1.5 % (10th to 90th percentile 0.8 to 2.9 %) on the 5,588 10-minute samples of the 7 moorings of
+the demo window that report their air state (final review H-2, probe review/final_2026-12-01/probes/p_h1_fit.py; the 2 to 3 % said here before
+was measured with the humidity of H-1, about 75 times too dry).
 method="coare" uses cafe.pm.env.coare (imported only then) with the mooring's own air temperature, humidity and SST, which
-includes stability; compare()'s default "auto" uses it for moorings that report all three and "log" for the rest.
+includes stability; compare()'s default "auto" uses it for moorings that report all three and "log" for the rest. `air['p']` is in Pa as
+coare35 takes it; coare.qair takes mb, so it is given p / 100 (final review H-1: it was given Pa, which made the air nearly dry).
 """
 import datetime as dt, importlib, os, pathlib, re, warnings
 import xml.etree.ElementTree as ET        # the catalogs come from NOAA over verified TLS; expat >= 2.4.1 is safe against entity expansion
@@ -360,7 +364,7 @@ def wind_to_10m(speed: ArrayLike, z: ArrayLike, method: str = "log", air: dict[s
     ok = np.isfinite(ta) & np.isfinite(rh) & np.isfinite(sst)               # a sample without its air state gets the neutral lift, not a guessed one
     out: Arr = np.array(wind_to_10m(sp, zz), dtype=float)
     if ok.any():
-        q = coare.qair(ta[ok] - 273.15, p[ok], rh[ok])
+        q = coare.qair(ta[ok] - 273.15, p[ok] / 100.0, rh[ok])           # qair takes mb, `air['p']` and coare35's P are Pa (final review H-1)
         res = coare.coare35(sp[ok], zz[ok], ta[ok], zz[ok], q, zz[ok], p[ok], sst[ok], 0.0, 370.0, lat[ok], jcool=0)
         out[ok] = coare.profile(res, 10.0)
     return out
@@ -473,7 +477,7 @@ def receipts(out_dir: Any = None) -> bool:
     coare = importlib.import_module("cafe.pm.env.coare")
     u = np.array([3.0, 6.0, 9.0, 12.0])
     ones = np.ones(4)
-    q = coare.qair(28.0, 101000.0, 0.98)                       # saturated-ish air at the sea temperature: close to neutral
+    q = coare.qair(28.0, 1010.0, 0.98)                         # p in mb: near-saturated air at the sea temperature, close to neutral (zeta(4 m) +0.002)
     res = coare.coare35(u, 4.0 * ones, 301.15 * ones, 4.0 * ones, q * ones, 4.0 * ones, 101000.0 * ones, 301.15 * ones, 0.0, 370.0, 0.0, jcool=0)
     receipt(g, "neutral 10 m drag coefficient of the wind-lift roughness law vs COARE 3.5 Cdn10 at COARE's U10n (max relative difference, 3-12 m/s)",
             float(np.max(np.abs(cd10n(res["u10n"]) / res["Cdn10"] - 1))), 0.0, 0.05, "", "Edson et al. 2013 via cafe.pm.env.coare", rel=False)
@@ -481,14 +485,14 @@ def receipts(out_dir: Any = None) -> bool:
             "Edson et al. 2013 Fig. 6 (COARE 3.5 Cdn10 ~ 1.2e-3 at 10 m/s)")
     lift = float(wind_to_10m(6.0, 4.0)) / 6.0
     bracket(g, "wind lift 4 m -> 10 m at 6 m/s, neutral", lift, 1.05, 1.11, "", "ln(10/z0) / ln(4/z0) with z0 ~ 4e-5 m")
-    q8 = coare.qair(28.0, 101000.0, 0.8)
+    q8 = coare.qair(28.0, 1010.0, 0.8)
 
     def one(v: float) -> Arr:
         return np.array([v])
 
     r8 = coare.coare35(one(6.0), one(4.0), one(301.15), one(4.0), q8, one(4.0), one(101000.0), one(301.15), 0.0, 370.0, 0.0, jcool=0)
     context(g, "wind lift 4 m -> 10 m at 6 m/s: COARE with 80 % humidity and no air-sea temperature difference (unstable) vs the neutral lift",
-            float(coare.profile(r8, 10.0)[0] / coare.profile(r8, 4.0)[0]), lift, "", "cafe.pm.env.coare: stability makes the shear 2-3 % smaller")
+            float(coare.profile(r8, 10.0)[0] / coare.profile(r8, 4.0)[0]), lift, "", "cafe.pm.env.coare: stability makes the lift about 0.9 % smaller here")
     t = np.arange(0, 6 * 3600, 600.0)
     ang = np.radians(40.0 + 20.0 * np.sin(t / 5000.0))
     sp = 6.0 + 2.0 * np.cos(t / 4000.0)
