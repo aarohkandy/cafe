@@ -37,6 +37,14 @@ the eight files that read the spread (`test_final_h`, `test_round20_m`, `test_ro
 `mesh` string for stored results. Test: `test_s2_a_new_incidence_study_keeps_its_cell_count_and_mesh_check` (through `hangar.run`, with the CFD studies
 monkeypatched) and `test_s2_build_reads_part_and_the_old_mesh_string_alike`.
 
+**The new tests, on `8d137f7`** (`pm_finh_b`). All of them failed there:
+- `test_rule_b_a_result_with_no_stored_ratio_has_no_index_and_the_hangar_says_why`: `assert 0.12036364545414042 == 0.3` (quad), `0.1603965126788981 ==
+  0.3` (torpedo), `0.10496586050604245 == 0.3` (wigley).
+- `test_rule_b_every_reader_goes_through_the_one_rule`: `KeyError: 'aoa_gci'`.
+- `test_rule_b_only_the_study_without_a_ratio_is_named`: `TypeError: argument of type 'NoneType' is not iterable` (no warning at all).
+- `test_s2_a_new_incidence_study_keeps_its_cell_count_and_mesh_check`: `assert ('full' == {'cells': 123456, 'failed_checks': 2})`.
+- `test_s2_build_reads_part_and_the_old_mesh_string_alike`: `assert (False)` (`part` was not read).
+
 **Moved fixtures and pins** (each now gives the study the ratio the test means; no test was special-cased):
 
 Under rule (b) with the old fixtures (run `finh_rel2`), 37 tests failed in 16 test functions. Each fixture below now carries a ratio: 2.0 for the three
