@@ -349,7 +349,7 @@ def run(d):
                 procs.append(subprocess.Popen(cmd, cwd=work, stdout=open(work / "sitl.out", "w"), stderr=subprocess.STDOUT))
                 log(f"{x['id']}: {binary} instance {i} (MAVLink tcp {5760 + 10 * i}, QGC tcp {5762 + 10 * i}, physics udp {9002 + 10 * i})")
             else:
-                log(f"{x['id']}: waiting for external firmware on udp {9002 + 10 * i}")
+                log(f"{x['id']}: waiting for external firmware on udp {9002 + 10 * inst}")     # the instance's port, not the drone's place in the list
         status(state="running", step="booting autopilots", progress=0.0)
         stop = threading.Event()
 

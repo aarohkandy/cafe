@@ -3,7 +3,7 @@
 Body frame everywhere: x forward, y left, z up, metres, origin at the bbox centre
 (for a boat, z=0 is the keel so drafts read naturally).
 """
-import pathlib, subprocess, tempfile
+import io, json, pathlib, subprocess, tempfile
 import numpy as np
 import trimesh
 
@@ -13,22 +13,52 @@ UNITS = {"m": 1.0, "cm": 0.01, "mm": 0.001, "in": 0.0254, "ft": 0.3048}
 _AX = {"+x": [1, 0, 0], "-x": [-1, 0, 0], "+y": [0, 1, 0], "-y": [0, -1, 0], "+z": [0, 0, 1], "-z": [0, 0, -1]}
 
 
-def _read(path):
-    p = pathlib.Path(path)
-    if p.suffix.lower() in (".step", ".stp", ".iges", ".igs", ".brep"):
-        out = pathlib.Path(tempfile.mkdtemp()) / "m.stl"   # CAD -> triangles via gmsh's OpenCASCADE
+CAD_TIMEOUT_S = 300           # a STEP file that OpenCASCADE cannot mesh in this time is refused, not waited for
+CAD = (".step", ".stp", ".iges", ".igs", ".brep")
+
+
+def _gmsh(src, out):
+    """CAD -> triangles through gmsh's OpenCASCADE, in a child process with a time limit. A failure is a ValueError that names the file (not its server path)
+    and carries gmsh's own last lines, which are the only useful part of the error."""
+    try:
         subprocess.run(["python3", "-c", f"""
 import gmsh; gmsh.initialize(); gmsh.option.setNumber('General.Terminal',0)
-v = gmsh.model.occ.importShapes({str(p)!r})
+v = gmsh.model.occ.importShapes({str(src)!r})
 v = [e for e in v if e[0] == 3]
 if len(v) > 1: gmsh.model.occ.fuse(v[:1], v[1:])   # an assembly's parts -> one closed solid
 gmsh.model.occ.synchronize()
 gmsh.option.setNumber('Mesh.MeshSizeFromCurvature', 24); gmsh.model.mesh.generate(2); gmsh.write({str(out)!r})"""],
-                       check=True, capture_output=True)
-        p = out
-    m = trimesh.load(p, force="mesh")
+                       check=True, capture_output=True, text=True, timeout=CAD_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        raise ValueError(f"{src.name}: gmsh took longer than {CAD_TIMEOUT_S} s to mesh it; simplify the model or export an STL")
+    except subprocess.CalledProcessError as e:
+        tail = " | ".join(l.strip() for l in (e.stderr or "").strip().splitlines()[-3:]).replace(str(src), src.name)
+        raise ValueError(f"{src.name}: gmsh could not read it ({tail or 'no message'})")
+
+
+def _read(path):
+    """The mesh of a file, loaded from its BYTES: with no path, trimesh has no resolver, so a glTF buffer or an OBJ material file that names another file is
+    never opened (an upload is one file; `trimesh.load(path)` would follow such a name on its own folder, and on older versions anywhere). A .gltf whose buffer
+    is not inline is refused with a sentence that says so."""
+    p = pathlib.Path(path)
+    with tempfile.TemporaryDirectory() as tmp:
+        src = p
+        if p.suffix.lower() in CAD:
+            src = pathlib.Path(tmp) / "m.stl"
+            _gmsh(p, src)
+        raw = src.read_bytes()
+    kind = src.suffix.lower().lstrip(".")
+    if kind == "gltf":
+        try:
+            bufs = json.loads(raw).get("buffers", [])
+        except ValueError:
+            bufs = []                                                 # trimesh says what is wrong with it
+        for b in bufs:
+            if isinstance(b, dict) and "uri" in b and not str(b["uri"]).startswith("data:"):
+                raise ValueError(f"{p.name}: the glTF reads its data from another file ({str(b['uri'])[:60]!r}); a single upload can't carry it. Export a .glb")
+    m = trimesh.load(io.BytesIO(raw), file_type=kind, force="mesh")
     if not isinstance(m, trimesh.Trimesh) or len(m.faces) == 0:
-        raise ValueError(f"{path}: no triangles found")
+        raise ValueError(f"{p.name}: no triangles found")
     bodies = m.split(only_watertight=False)
     if len(bodies) > 1 and all(b.is_watertight for b in bodies):   # mesh export of an assembly: overlapping shells
         m = trimesh.boolean.union(bodies, engine="manifold")

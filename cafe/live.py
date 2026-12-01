@@ -19,14 +19,30 @@ LOCK = threading.Lock()
 MAX_SESSIONS = 4
 MAX_DRONES = 12
 IDLE_S = 3600
+BUILDING = 0          # sessions being built (their World takes minutes to load): they hold a slot from the cap check on, so concurrent creates cannot pass it together
 
 
 def create(body, load_vehicle):
+    global BUILDING
     with LOCK:
         for sid in [k for k, s in SESSIONS.items() if time.time() - s["used"] > IDLE_S]:
             SESSIONS.pop(sid)
-        if len(SESSIONS) >= MAX_SESSIONS:
+        if len(SESSIONS) + BUILDING >= MAX_SESSIONS:
             raise ValueError("too many live sessions open; end one first")
+        BUILDING += 1
+    try:
+        sid, w = _build(body, load_vehicle)
+    except BaseException:
+        with LOCK:
+            BUILDING -= 1
+        raise
+    with LOCK:                                     # the slot passes from "being built" to "open" in one step
+        BUILDING -= 1
+        SESSIONS[sid] = dict(world=w, used=time.time(), lock=threading.Lock())
+    return sid, state(w)
+
+
+def _build(body, load_vehicle):
     drones, links = body.get("drones"), body.get("links") or []
     if not (all(isinstance(v, list) and all(isinstance(x, dict) for x in v) for v in (drones, links)) and isinstance(body.get("t0"), str)):
         raise ValueError("drones must be a list of objects, links a list of objects and t0 a date-time string")
@@ -45,10 +61,7 @@ def create(body, load_vehicle):
                    drones=[dict(id=x["id"], vehicle=load_vehicle(x["design"]), start=x["start"],
                                 legs=[{"type": "external"}]) for x in body["drones"]])
     w = World(mission, B=1)
-    sid = uuid.uuid4().hex          # the id is the only key to the session: keep it unguessable
-    with LOCK:
-        SESSIONS[sid] = dict(world=w, used=time.time(), lock=threading.Lock())
-    return sid, state(w)
+    return uuid.uuid4().hex, w      # the id is the only key to the session: keep it unguessable
 
 
 def get(sid):
@@ -57,6 +70,13 @@ def get(sid):
         raise KeyError(sid)
     s["used"] = time.time()
     return s
+
+
+def snapshot(sid):
+    """The state of a session, read under its lock: a step of up to 30,000 ticks changes the arrays `state` reads, and a reply must not mix two ticks."""
+    s = get(sid)
+    with s["lock"]:
+        return state(s["world"])
 
 
 def step(sid, seconds, targets):
