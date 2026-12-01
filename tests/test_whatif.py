@@ -961,11 +961,12 @@ def test_round_13_m41_every_candidate_is_a_different_mission_and_a_launch_12_h_e
 
 
 class Env3D(AnalyticEnv):
-    """An environment with the 3-D wind switch (GriddedEnv.use_3d), recording its state at every Stage-1 batch."""
+    """An environment with 3-D wind fields (GriddedEnv.w3) and the switch (GriddedEnv.use_3d), recording its state at every Stage-1 batch."""
 
     def __init__(self):
         super().__init__()
         self.use_3d = True
+        self.w3 = {}                                                              # has the fields: whatif.has_3d_wind (final review F-2)
         self.seen = []
 
 

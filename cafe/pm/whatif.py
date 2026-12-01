@@ -277,11 +277,18 @@ WIND_MODEL_2D = ("UAS what-if answers use the 10 m scaled profile for the candid
                  "hours, so a shifted sortie would otherwise change the wind model as well as the sortie.")
 
 
+def has_3d_wind(env: Any) -> bool:
+    """Whether `env` has the WRF 3-D wind fields and is using them: `GriddedEnv.w3` is None without `orca/wrf3d.zarr`, and `use_3d` is the switch. The one
+    test of the five places that treat a UAS run in the 3-D wind differently (`hasattr(env, "use_3d")` was true for every gridded environment, with or
+    without the fields: final review F-2). A wrapper (`PerturbedEnv`) forwards both attributes through `__getattr__`."""
+    return getattr(env, "w3", None) is not None and bool(getattr(env, "use_3d", False))
+
+
 @contextlib.contextmanager
 def wind_2d(env: Any, cls: str) -> Iterator[None]:
-    """A UAS run with the environment's 3-D wind switched off (`GriddedEnv.use_3d`), restored after; any other class, or an environment without the
-    switch, is left alone. Both sides of a UAS comparison run inside it."""
-    if cls != "uas" or not hasattr(env, "use_3d"):
+    """A UAS run with the environment's 3-D wind switched off (`GriddedEnv.use_3d`), restored after; any other class, or an environment without 3-D wind
+    (`has_3d_wind`), is left alone. Both sides of a UAS comparison run inside it."""
+    if cls != "uas" or not has_3d_wind(env):
         yield
         return
     old, env.use_3d = env.use_3d, False
@@ -808,7 +815,7 @@ def flip_search(mission: dict[str, Any], verdicts: dict[str, Any], tracks: dict[
         emulated_fix = any(t["method"] == "EMULATED" and t["verdict"] in want and t["shown"] for t in tried)
         run_s1 = not emulated_fix and bool(left)                               # Stage 1 can be reached: a candidate the emulator did not answer, and no fix yet
         wind_model, base_same = None, None
-        uas_3d = cls == "uas" and hasattr(env, "use_3d")
+        uas_3d = cls == "uas" and has_3d_wind(env)
         if uas_3d:
             wind_model = WIND_MODEL_2D
         flags = None if base_failed is None else base_failed.get(vid)
@@ -929,7 +936,7 @@ def answer(mission: dict[str, Any], ops: dict[str, Any], base: dict[str, Any], t
     for vid in changed:
         cls = stage1._classes(solo(m2, vid))[vid]
         b = base.get(vid)
-        if b is None or (cls == "uas" and hasattr(env, "use_3d")):    # the report's UAS baseline flew in the 3-D wind, the candidate in the 10 m profile (M-2)
+        if b is None or (cls == "uas" and has_3d_wind(env)):    # the report's UAS baseline flew in the 3-D wind, the candidate in the 10 m profile (M-2)
             m0 = measure(mission, vid, env, plan, pri, marg, scales, seed)       # so: the unchanged mission measured as the candidate is, same members
             b = dict(verdict=m0["verdict"], p_fail=m0["p_fail"], n=m0["n"])
         em, no_em = usable(ems, scope_of(m2, vid, cls))
@@ -947,7 +954,7 @@ def answer(mission: dict[str, Any], ops: dict[str, Any], base: dict[str, Any], t
                 whole, b = base.get(vid), dict(verdict=m0["verdict"], p_fail=m0["p_fail"], n=m0["n"])
             out[vid] = dict(base=b, method="Stage 1", why=why, flight=flight, ship=with_ship.get(vid), base_run=whole, **s1)
     for vid, r in out.items():                              # a UAS answer is in the 10 m profile on both sides; the report's 3-D result stays beside it
-        if stage1._classes(solo(m2, vid))[vid] == "uas" and hasattr(env, "use_3d"):
+        if stage1._classes(solo(m2, vid))[vid] == "uas" and has_3d_wind(env):
             r["wind_model"] = WIND_MODEL_2D
             r["base_3d"] = None if base.get(vid) is None else dict(verdict=base[vid]["verdict"], p_fail=base[vid]["p_fail"])
     gone = [k["id"] for k in mission["links"] if k["a"] in drop or k["b"] in drop]

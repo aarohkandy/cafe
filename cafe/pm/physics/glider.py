@@ -76,7 +76,8 @@ _COMMON = dict(
 REQUIRED: dict[str, dict[str, str]] = {
     "seaglider": dict(_COMMON, length_m="pos<=20", hd_a="pos", hd_b="pos", hd_c="pos", hd_s="range:-0.9:0", abs_compress="pos<=1e-3", therm_expan="pos<=1e-2",
                       temp_ref="range:-5:50",                      mass_kg="pos<=1e4", volmax_cc="pos"),
-    "slocum": dict(_COMMON, mg="pos<=1e4", Vg="pos", S="pos", AR="pos", aw="pos", ah="pos", Cd0="pos", Cd1="pos", epsilon="nonneg"),
+    "slocum": dict(_COMMON, mg="pos<=1e4", Vg="pos", S="pos", AR="pos", aw="pos", ah="pos", Cd0="pos", Cd1="pos", epsilon="nonneg",
+                   pitch_deg="range:0.05:60"),     # `slocum_steady` flies gliderflight's pitch range only: above it all members failed no_flight (G-3)
 }
 # Every mission default the model indexes (`md["..."]`; a test reads the literals), for every kind and every mode: a mode's own keys are read only in it,
 # but the report and stage 3 read the platform's dive depth, and a platform file describes the vehicle, not one mission (round 9, M-22). A tolerance or a

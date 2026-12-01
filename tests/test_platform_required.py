@@ -218,7 +218,7 @@ def _leaf(group, key, value):
 CASES_R8_L1 = [
     ("seaglider", _leaf(None, "pitch_deg", 120.0), "params.pitch_deg", "above 0 and below 90"),
     ("seaglider", _leaf(None, "pitch_deg", 1e6), "params.pitch_deg", "above 0 and below 90"),
-    ("slocum", _leaf(None, "pitch_deg", 120.0), "params.pitch_deg", "above 0 and below 90"),
+    ("slocum", _leaf(None, "pitch_deg", 120.0), "params.pitch_deg", "from 0.05 to 60"),      # final review G-3: a Slocum flies only up to 60 degrees
     ("seaglider", _leaf(None, "mass_kg", 1e12), "params.mass_kg", "at most 1e4"),
     ("slocum", _leaf(None, "mg", 1e12), "params.mg", "at most 1e4"),
     ("seaglider", _leaf(None, "rating_m", 1e7), "params.rating_m", "at most 11000"),

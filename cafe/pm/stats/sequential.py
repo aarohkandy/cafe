@@ -50,7 +50,8 @@ def sprt_decide(k: int, n: int, p0: float, p1: float, alpha: float = 0.05, beta:
 def ensemble_stop(k_fail: int, n: int, conf: float = STOP_CONF, n_min: int = 0, n_max: int | None = None) -> dict[str, Any]:
     """Called by Stage 1 between batches. Stop when the Wilson interval is wholly inside GO or NO-GO.
 
-    `n_min` (73 outside --budget quick) stops it ending before the certifying size; `n_max` is the budget cap and ends
+    `n_min` (`budget.N_MIN`: 73 for 4h and overnight, 32 for quick, 8 for ci, and lowered to `n_max` by the planner when the cap is smaller) stops
+    it ending before that size; `n_max` is the budget cap and ends
     the ensemble with whatever `intervals.verdict` says. Repeated looks at a fixed-sample interval inflate its error
     rate slightly; the interval is wide (conf 0.95) and the SPRT above is the test with controlled error.
     """

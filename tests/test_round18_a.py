@@ -115,6 +115,7 @@ def test_m1_an_emulated_row_keeps_the_whole_runs_target(storm_em, monkeypatch): 
 
 class Env3D(AnalyticEnv):
     use_3d = True
+    w3: dict = {}                                                  # has the 3-D fields: whatif.has_3d_wind (final review F-2)
 
 
 def test_m1_a_uas_in_a_3d_wind_is_judged_by_its_baseline_under_the_same_wind_model(monkeypatch):
