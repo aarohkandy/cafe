@@ -187,7 +187,7 @@ def default_actuators(kind, m_frd, spec):
         return acts
     D = spec.get("prop_d", 0.076)
     if kind == "usv":
-        z = 0.4 * H   # below CoG, near the keel (FRD z down)
+        z = -0.1 * H   # 0.1 H above the keel: a boat's mesh has its keel at z = 0 and FRD z is down (0.4 H was 0.4 H under the keel; final review B-5)
         return [Actuator.prop([-0.45 * L, s * 0.3 * B, z], [1, 0, 0], "water", D, P / 2, rev=0.78, name=n)
                 for s, n in ((-1, "port"), (1, "starboard"))]
     layout = spec.get("layout", "torpedo")
@@ -299,6 +299,11 @@ def build(kind, mesh_flu, spec, hangar=None):
         F, Mo = newtonian_drag(cen[wet], nrm[wet], area[wet], v)
         # add turbulent skin friction on the wetted area (streamlined bodies are friction dominated)
         Re = 1.5 * m.extents.max() / NU["air" if kind == "uav" else "water"]
+        # ponytail: HALF the ITTC friction, on purpose. The Newtonian term (Cd 1.2 on every windward face) overstates a streamlined body's pressure drag
+        # and the half friction offsets it: a spheroid of L 1.6 m, D 0.19 m at 1.5 m/s gives Cd 0.111 on the frontal area, Hoerner's streamlined-body
+        # Cf (1 + 1.5 (d/l)^1.5 + 7 (d/l)^3) on the wetted area 0.116, full friction 0.165 (tests/test_final_h.py). Ceiling: the offset is that of
+        # L/D near 8 only. Measured on spheroids of D 0.19 m (review/final_2026-12-01/probes/h_measure.py), estimate over Hoerner: 3.2 at L/D 3, 2.4 at 4,
+        # 1.4 at 6, 0.96 at 8.4, 0.68 at 12.6, 0.55 at 21: within the estimate's 30 % spread from about L/D 7 to 12. CFD replaces it.
         F = F - v * 0.075 / (np.log10(Re) - 2) ** 2 * area[wet].sum() * 0.5
         drag[d] = (F, Mo, 0.5, 0.0)     # no mesh GCI for an estimate; its 30 % spread is applied in mission
         sources.setdefault("drag", "estimate (newtonian+ITTC)")
@@ -323,7 +328,7 @@ def build(kind, mesh_flu, spec, hangar=None):
         S = float(spec.get("skeg_area") or 1.5 * max(A[1, 1] - A[0, 0], 0.0) / (0.5 * RHO["water"] * cla * lever))
         sources["skeg"] = "spec" if spec.get("skeg_area") else f"estimate ({S:.3f} m2 for 1.5x the Munk moment)"
         if S > 0:
-            acts += [Actuator(np.array([xs, s * 0.3 * By, 0.4 * Hz]), np.array([0.0, 1.0, 0.0]), "fin", "water", area=S / 2,
+            acts += [Actuator(np.array([xs, s * 0.3 * By, -0.1 * Hz]), np.array([0.0, 1.0, 0.0]), "fin", "water", area=S / 2,   # beside the props
                               cla=cla, ar=1.0, passive=True, name=f"skeg_{n}") for s, n in ((-1, "port"), (1, "stbd"))]
     for a in acts:
         a.pos = a.pos - cog          # layouts are placed on the bbox; dynamics want CoG-relative
@@ -334,6 +339,8 @@ def build(kind, mesh_flu, spec, hangar=None):
                 linear_damp=lin, length=float(m.extents.max()), cross=cross)
     if cross:
         v.limits["lift_gci"] = gci_l
+    if "cfd_aoa" in hangar:      # the incidence study's own drag indices: `hangar.grid_warning` counts them, so `mission.drag_sigma` reads them (final C-2)
+        v.limits["aoa_gci"] = vv.worst_gci(r.get("gci") for r in hangar["cfd_aoa"]["dirs"].values())
     if kind in ("uuv", "usv"):
         v.panels, v.limits["panel_volume_correction"] = _panels(mesh_flu, cog, target=600 if kind == "usv" else 1200)
         v.cob = (m.center_mass - cog) if m.is_watertight else np.zeros(3)
@@ -386,10 +393,13 @@ def hull_lift(c, cog, A3):
     point). RANS at incidence also contains the potential Munk moment, which dyn adds from added mass
     ((A v) x v); it is subtracted here so it isn't counted twice. Forward motion only.
     ponytail: odd in alpha (hulls symmetric about the plane); a stalled hull past the last angle keeps its K.
-    -> ({1: (alphas_deg, KF[n,3], KM[n,3]), 2: ...}, the worst over the planes of the GCI of the normal-force coefficient at the largest angle; a plane with
-    no coarse force there has no index, which is inf (`vv.gci_value`); 0.0 only for no plane at all)"""
+    -> ({1: (alphas_deg, KF[n,3], KM[n,3]), 2: ...}, the worst over the planes of the GCI of the normal-force coefficient at the largest angle, at the
+    study's own refinement ratio (`refinement_ratio`, the one its drag GCIs use: the nominal 2 made it 3 / (r^2 - 1) times too small: 2.5 at r 1.48, 8.7 at 1.16; final review C-1);
+    a study with no stored ratio (written before 2026-10-28) or a plane with no coarse force there has no index, which is inf (`vv.gci_value`); 0.0 only
+    for no plane at all)"""
     from cafe.cfd import dvec, gci
     rho, q = c["rho"], 0.5 * c["rho"] * c["speed"] ** 2
+    rr = float(c["refinement_ratio"]) if finite_real(c.get("refinement_ratio")) else float("nan")    # NaN: `cfd.gci` gives no index
     alphas = sorted(c.get("alphas") or [c["alpha"]])
 
     def frd(d, F="force", M="moment"):
@@ -414,7 +424,7 @@ def hull_lift(c, cog, A3):
             KFs.append(KF); KMs.append(KM)
             if a == alphas[-1]:
                 try:
-                    gcis.append(gci(KF[ax], k("force_coarse", "moment_coarse")[0][ax]))
+                    gcis.append(gci(KF[ax], k("force_coarse", "moment_coarse")[0][ax], ratio=rr))
                 except (KeyError, ValueError):             # no coarse force (a null item is one): no index, so not a converged grid
                     gcis.append(None)
         out[ax] = (np.array(alphas, float), np.array(KFs), np.array(KMs))
