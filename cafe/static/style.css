@@ -118,7 +118,9 @@ pre.code { white-space: pre; }
 .tabs input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 1px; }
 .pane { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 20px; }
 .panel:has(#tab-plan:checked) #pane-result, .panel:has(#tab-result:checked) #pane-plan { display: none; }
-.empty:has(+ :not(:empty)) { display: none; }           /* "nothing here yet" goes when the list after it fills */
+.empty:has(+ :not(:empty)) { display: none; }
+ol.steps { margin: 0; padding-left: 20px; line-height: 1.5; }
+ol.steps li + li { margin-top: 4px; }           /* "nothing here yet" goes when the list after it fills */
 .block { padding: 18px 0; border-bottom: 1px solid var(--line); }
 .block:last-child { border-bottom: 0; }
 .block > .hint { margin: 6px 0 0; }
@@ -194,6 +196,43 @@ pre.code { white-space: pre; }
 .tchart .cursor { stroke: var(--ink); stroke-width: 1; opacity: .6; }
 .tchart .sea { fill: color-mix(in srgb, var(--current) 12%, transparent); }
 .tchart .surface { stroke: var(--current); stroke-width: 1; }
+.tchart .peak { stroke: var(--surface); stroke-width: 1.5; }
+.tchart .plabel { font: 600 10px var(--font); fill: var(--ink); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
+.linkcard.flat { padding-top: 0; border-top: 0; }
+.sub { margin-top: 14px; font-size: 13px; font-weight: 700; color: var(--ink); }
+#results > .sub:first-of-type, #results > h3 + .sub { margin-top: 8px; }
+
+/* what happens: one button per moment, time on the left, a quiet mark per kind. A failure or a limit is the one mark that is filled and bold. */
+.story-wrap { margin-top: 4px; }
+.story { position: relative; max-height: 300px; margin: 6px 0 0; padding: 0; list-style: none; overflow-y: auto; overscroll-behavior: contain; }
+.story li { position: relative; }
+.story li + li::before { content: ""; position: absolute; left: calc(4.4em + 14px); top: -6px; height: 12px; width: 2px; background: color-mix(in srgb, var(--c, var(--ink-3)) 35%, transparent); }
+.ev { display: grid; grid-template-columns: 4.4em 12px minmax(0, 1fr); align-items: baseline; gap: 10px; width: 100%; height: auto; padding: 5px 6px; text-align: left;
+  font: 400 14px/1.4 var(--font); color: var(--ink); background: none; border: 0; border-radius: 7px; }
+.ev:hover { background: var(--sunken); }
+.ev .t { font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; color: var(--ink-2); }
+.ev .mk { justify-self: center; width: 10px; height: 10px; border: 2px solid var(--c, var(--ink-2)); border-radius: 50%; background: var(--surface); transform: translateY(1px); }
+.ev[data-k=start] .mk, .ev[data-k=end] .mk, .ev[data-k=arrive] .mk { background: var(--c, var(--ink-2)); }
+.ev[data-k=depth] .mk, .ev[data-k=battery] .mk, .ev[data-k=peak] .mk { width: 8px; height: 8px; border-color: var(--ink-3); }
+.ev[data-k=fail] .mk, .ev[data-k=limit] .mk { width: 10px; height: 10px; border-color: var(--ink); border-radius: 2px; background: var(--ink); transform: translateY(1px) rotate(45deg); }
+.ev[data-k=fail] .tx, .ev[data-k=limit] .tx { font-weight: 700; }
+.ev.on { background: color-mix(in srgb, var(--c, var(--ink-3)) 14%, var(--surface)); }
+.ev.on .t { color: var(--ink); font-weight: 700; }
+
+/* the state of each robot at the scrubbed time */
+.now { display: grid; gap: 8px; margin-top: 10px; }
+.nowbot { padding: 10px 12px 12px; background: var(--sunken); border-radius: 12px; }
+.nowbot header { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; }
+.nowbot dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 6px 12px; margin: 8px 0 0; }
+.nowbot .wide { grid-column: span 2; }
+.nowbot dt { font-size: 12px; color: var(--ink-2); }
+.nowbot dt::first-letter { text-transform: uppercase; }
+.nowbot dd { margin: 0; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* downloads: each file by its name, and what is in it */
+.data { display: grid; gap: 10px; margin: 8px 0 0; padding: 0; list-style: none; }
+.data a { font-weight: 600; overflow-wrap: anywhere; }
+.data span { display: block; font-size: 13px; color: var(--ink-2); }
 
 /* ---------- the map */
 .stage-col { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; height: 100%; }

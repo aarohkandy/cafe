@@ -93,6 +93,14 @@ Each design is characterized once, and every plan reuses the result:
   Built on Zermelo navigation over the real current or wind field. A glider sees the current averaged
   over its dive band.
 - Replay of every track on the map, with a 3-D view of each design and its FEA stress field.
+- **What happens, in order** (Result → *What happens*): for each robot a timeline of the nominal run: where it starts, each leg it
+  begins and finishes, dives, battery marks, stretches at full power, a stop and its reason, the end. Click a line and the map and
+  charts move to that moment.
+- **Forces and telemetry** (Result → *At m:ss* and *Over time*): every second of the nominal run has the speed over the ground and
+  through the water or air, electrical power, g-load, throttle, and the thrust, drag, water (buoyancy and wave) and wind force
+  vectors in body axes, with their peaks.
+- **The data** (Result → *Get the data*): one CSV per robot (a row per second), the timeline as CSV, and the whole result as JSON.
+  [`docs/MISSION_DATA.md`](docs/MISSION_DATA.md) names every field, its unit and its frame.
 
 ## Example: the TEPEX chain (`./run.sh python -m cafe._tepex_api`)
 

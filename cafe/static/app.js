@@ -19,6 +19,9 @@ async function api(path, opts = {}) {
 const post = (path, body) => api(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 const fmt = (x, d = 1) => x == null || Number.isNaN(x) ? "—" : Number(x).toFixed(d);
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const hms = s => s >= 3600 ? `${Math.floor(s / 3600)}:${mmss(s % 3600).padStart(5, "0")}` : mmss(s);      // 4:05, or 1:04:05 past the hour
+const withUnit = (x, d, unit) => x == null || Number.isNaN(x) ? "—" : `${fmt(x, d)} ${unit}`;      // a missing value is a dash, never a dash and a unit
+const mag = v => Array.isArray(v) ? Math.hypot(...v) : NaN;      // a force vector's size; NaN (a dash) when the run did not record it
 const KIND = { uuv: "under water", usv: "on the water", uav: "over the water" };
 // one colour per robot, the same in its list row, route, track and charts. None is green, amber or red: those are verdicts.
 const COLORS = ["#E5399B", "#F97316", "#8B5CF6", "#0EA5E9", "#EAB308", "#14B8A6"];
@@ -262,7 +265,7 @@ async function showReach(d) {
 // ---------------------------------------------------------------- run + results
 function say(t, err) { const h = $("#run-status"); h.textContent = t; h.classList.toggle("err", !!err); }
 // the bar under the Run button. null: busy, for a time nobody knows (queued, fetching data); a share from 0 to 1: that far through; false: put away
-const runLabel = m => `${m.t0?.replace("T", " ").slice(0, 16) || ""}: ${m.drones.join(", ")}`;
+const runLabel = m => `${m.name ? m.name + " · " : ""}${m.t0?.replace("T", " ").slice(0, 16) || ""}: ${m.drones.join(", ")}`;
 // Earlier runs: a run takes minutes, so every finished one on the server can be opened again from a list (newest first, as the server gives them).
 async function fillRuns(open) {
   const done = (await api("/api/missions").catch(() => [])).filter(m => m.state === "done");
@@ -274,7 +277,7 @@ async function openRun(kind, id) {
     const m = await api(`/api/${kind}s/${id}`);
     if (!m.result) return say(`That ${kind} hasn't finished (${m.status?.state}).`, true);
     if (m.mission?.t0) $("#t0").value = m.mission.t0.slice(0, 16);
-    showResult({ mission: m.mission, result: m.result }); say(`Showing ${kind} ${id}.`);
+    showResult({ id, kind, mission: m.mission, result: m.result }); say(`Showing ${kind} ${id}.`);
     history.replaceState(null, "", `?${kind}=${id}#plan`);      // the address bar is a link to the run that is open
   } catch (e) { say(e.message, true); }
 }
@@ -339,7 +342,9 @@ function showResult(m) {
   if (res.env) chips(res.env);
   const designFor = id => designs.find(x => x.id === m.mission.drones.find(y => y.id === id)?.design);
   const glyphFor = id => glyphOf({ kind: kindOf(id), layout: designFor(id)?.layout });
-  current = { m, ids, color, kindOf, glyphFor, tmax: Math.max(...ids.map(id => res.drones[id].track.at(-1)?.t || 0), 1) };
+  // a run made before the forces were recorded has no `f` (nor speed, power, g) in its track rows: those views then say so instead of drawing nothing
+  const tele = id => !!res.drones[id].track.find(r => r.f);
+  current = { m, ids, color, kindOf, glyphFor, designFor, tele, story: {}, cells: {}, tmax: Math.max(...ids.map(id => res.drones[id].track.at(-1)?.t || 0), 1) };
   const parts = [];
   if (res.fleet) {      // the answer first
     const why = res.fleet.reasons.length ? res.fleet.reasons.slice(0, 3).map(x => `${x.reason} (${fmt((x.share ?? NaN) * 100, 0)}% of runs)`).join("; ") : "Every robot did its job and every range requirement held, in every run.";
@@ -348,20 +353,43 @@ function showResult(m) {
   }
   if (res.mode === "emulator") parts.push(el("p", { class: "note ok" }, `Flown by real autopilot firmware: ${Object.values(res.firmware).join(", ")}`));
   for (const w of res.warnings || []) parts.push(el("p", { class: "note" }, w));
-  if (res.links?.length) { parts.push(el("h3", {}, "Staying in range")); for (const lk of res.links) parts.push(linkCard(lk)); }
-  parts.push(el("h3", {}, "Depth and height over time"), profileChart(res, ids, color, kindOf));
-  parts.push(el("h3", {}, "Each robot"));
+  // each robot: its verdict, then what it does in order (a list of moments to jump to), then the summary that was here before
+  parts.push(el("h3", {}, ids.length > 1 ? "Each robot" : "The robot"));
   for (const id of ids) {
     const r = res.drones[id];
     const legs = (r.legs || []).map(l => l.type === "goto" ? (l.eta_min_p50 != null ? `arrives in ${fmt(l.eta_min_p50, 0)} min` : "doesn't arrive") : `${l.type} within ${fmt(l.err95_m_p50, 0)} m`).join(" → ");
     const why = r.reasons?.length ? r.reasons.slice(0, 2).map(x => x.reason).join("; ") : "did its job in every run";
     const card = verdictBlock(r, id, `${pct(r)}. ${why[0].toUpperCase() + why.slice(1)}.`, badgesFor(designFor(id), kindOf(id), r.sources), glyph(glyphFor(id), color(id)));
-    card.append(el("dl", {},
+    card.style.setProperty("--c", color(id));
+    card.append(storyBlock(id, r.events), el("dl", {},
       el("div", {}, el("dt", {}, "legs"), el("dd", {}, legs || "—")),
-      el("div", {}, el("dt", {}, "battery left"), el("dd", {}, `${fmt((r.battery_left_p50 ?? NaN) * 100, 0)}%`)),
-      el("div", {}, el("dt", {}, "speed"), el("dd", {}, r.cruise_mps != null ? `${fmt(r.cruise_mps, 2)} m/s` : "—"))));
+      el("div", {}, el("dt", {}, "battery left at the end"), el("dd", {}, `${fmt((r.battery_left_p50 ?? NaN) * 100, 0)}%`)),
+      el("div", {}, el("dt", {}, "cruise speed"), el("dd", {}, r.cruise_mps != null ? `${fmt(r.cruise_mps, 2)} m/s` : "—"))));
     parts.push(card);
   }
+  if (res.links?.length) { parts.push(el("h3", {}, "Staying in range")); for (const lk of res.links) parts.push(linkCard(lk)); }
+  parts.push(el("h3", { id: "now-head" }, "At 0:00"), el("p", { class: "hint" }, "Move the time slider under the map, press Play, or pick a moment above."), nowBlock(ids));
+  parts.push(el("h3", {}, "Over time"), el("p", { class: "hint sub" }, "Depth and height"), profileChart(res, ids, color, kindOf));
+  const withF = ids.filter(tele);
+  if (!withF.length) parts.push(el("p", { class: "note" }, "This run was made before speed, power and forces were recorded: run it again to get them."));
+  else {
+    const key = el("p", { class: "hint" }, ...withF.flatMap((id, i) => [i ? ", " : "", el("span", { class: "swatch", style: `--c:${color(id)}` }), id]));
+    parts.push(el("p", { class: "hint sub" }, "Speed over the ground (m/s)"),
+      lineChart("m/s", withF.map(id => ({ rows: res.drones[id].track, get: r => r.spd, color: color(id), peak: res.drones[id].peaks?.speed_mps, name: withF.length > 1 ? id : "" }))), key.cloneNode(true));
+    parts.push(el("p", { class: "hint sub" }, "Power drawn (W)"),
+      lineChart("W", withF.map(id => ({ rows: res.drones[id].track, get: r => r.pw, color: color(id), peak: res.drones[id].peaks?.power_w, name: withF.length > 1 ? id : "" }))), key);
+    for (const id of withF) {
+      const r = res.drones[id], pk = r.peaks || {};
+      const jump = (label, p, unit, d) => p?.v != null && p.t != null ? el("button", { class: "link", onclick: () => jumpTo({ t: p.t }) }, `${label} ${fmt(p.v, d)}${unit === "°" ? "" : " "}${unit} at ${hms(p.t)}`) : null;
+      const most = [jump("g-load", pk.g, "g", 2), jump("roll", pk.roll_deg, "°", 0)].filter(Boolean);
+      parts.push(el("p", { class: "hint sub" }, `Forces on ${id} (N)`),
+        lineChart("N", [{ rows: r.track, get: x => mag(x.f?.thrust), color: color(id), peak: pk.thrust_n, name: "thrust" },
+          { rows: r.track, get: x => mag(x.f?.drag), color: color(id), dash: true, peak: pk.drag_n, name: "drag" }]),
+        el("p", { class: "hint" }, "Solid: thrust. Dashed: drag. Both are sizes of the force, whatever its direction. The first 10 s are the simulation settling at launch: a spike there runs off the scale and is not counted as a peak.",
+          most.length ? el("span", {}, " Highest: ", ...most.flatMap((b, i) => [i ? ", " : "", b]), ".") : null));
+    }
+  }
+  if (m.id) parts.push(el("h3", {}, "Get the data"), dataBlock(m.kind || "mission", m.id, ids));
   $("#results").replaceChildren(...parts);
   $("#tab-result").checked = true;                  // the panel turns to the answer
   layers.tracks.clearLayers();
@@ -380,17 +408,129 @@ function showResult(m) {
   if (all.length) chart.fitBounds(all, { padding: [40, 40], maxZoom: 17 });
   $("#scrubber").hidden = false;
   scrub(current.tmax);
+  for (const s of Object.values(current.story)) s.list.scrollTop = 0;      // the story reads from its start, though the map opens on the end
+}
+
+// what a robot does, in order: one button per moment (the scrubber and the map go there); the one at the scrubbed time is marked
+function storyBlock(id, evs) {
+  const head = el("p", { class: "sub" }, "What happens");
+  if (!evs?.length) return el("div", { class: "story-wrap" }, head, el("p", { class: "hint" }, "This run has no step-by-step account. The track on the map and the charts below still show what it did."));
+  const list = el("ol", { class: "story", "aria-label": `What ${id} does, in order` },
+    evs.map(e => el("li", {}, el("button", { class: "ev", "data-k": e.kind, onclick: () => jumpTo(e) },
+      el("span", { class: "t" }, hms(e.t)), el("span", { class: "mk", "aria-hidden": "true" }), el("span", { class: "tx" }, e.text)))));
+  current.story[id] = { list, evs, on: -1 };
+  return el("div", { class: "story-wrap" }, head, list);
+}
+function jumpTo(e) {
+  if (!current) return;
+  playing = false; $("#play").textContent = "Play";
+  scrub(Math.min(Math.max(e.t, 0), current.tmax));
+  if (e.lat != null && e.lon != null) chart.panTo([e.lat, e.lon]);
+}
+function markStory(t) {
+  for (const s of Object.values(current.story)) {
+    let i = -1;
+    while (i + 1 < s.evs.length && s.evs[i + 1].t <= t) i++;
+    if (i === s.on) continue;
+    const old = s.list.children[s.on]?.firstChild, now = s.list.children[i]?.firstChild;
+    old?.classList.remove("on"); old?.removeAttribute("aria-current");
+    s.on = i;
+    if (!now) continue;
+    now.classList.add("on"); now.setAttribute("aria-current", "step");
+    const li = now.parentNode;      // kept in view inside its own list; the pane itself does not move
+    if (li.offsetTop < s.list.scrollTop || li.offsetTop + li.offsetHeight > s.list.scrollTop + s.list.clientHeight) s.list.scrollTop = li.offsetTop - s.list.clientHeight / 2;
+  }
+}
+
+// the state of each robot at the scrubbed time, from the nominal run (track index 0); a value the run did not record is a dash
+function nowBlock(ids) {
+  const { color, glyphFor, kindOf, tele } = current;
+  return el("div", { class: "now" }, ids.map(id => {
+    const c = {}, cell = (k, label, wide) => el("div", { class: wide ? "wide" : null }, el("dt", {}, label), c[k] = el("dd", {}, "—"));
+    const kind = kindOf(id);
+    const cells = [cell("pos", "position", true), cell("z", kind === "uuv" ? "depth" : kind === "uav" ? "height" : "on the water"), cell("bat", "battery")];
+    if (tele(id)) cells.push(cell("spd", "speed"), cell("pw", "power"), cell("thr", "thrust"), cell("drag", "drag"), cell("g", "g-load"));
+    current.cells[id] = c;
+    return el("div", { class: "nowbot", style: `--c:${color(id)}` }, el("header", {}, glyph(glyphFor(id), color(id)), id), el("dl", {}, cells));
+  }));
+}
+function fillNow(id, r) {
+  const c = current.cells[id]; if (!c) return;
+  const kind = current.kindOf(id), cap = current.designFor(id)?.battery_wh, used = r.wh?.[0];
+  c.pos.textContent = `${fmt(r.lat?.[0], 5)}, ${fmt(r.lon?.[0], 5)}`;
+  c.z.textContent = kind === "uuv" ? withUnit(-(r.z?.[0] ?? NaN), 1, "m") : kind === "uav" ? withUnit(r.z?.[0], 1, "m") : "surface";
+  const left = cap && used != null ? 100 - used / cap * 100 : NaN;     // the nominal run's battery is the robot's own (its scale is 1)
+  c.bat.textContent = Number.isNaN(left) ? withUnit(used, 0, "Wh used") : `${fmt(left, 0)}% left`;
+  c.bat.title = `${fmt(used, 1)} Wh used`;
+  if (!c.spd) return;
+  c.spd.textContent = withUnit(r.spd, 2, "m/s");
+  c.spd.title = `${fmt(r.spd_w, 2)} m/s through the ${kind === "uav" ? "air" : "water"}`;
+  c.pw.textContent = withUnit(r.pw, 0, "W");
+  c.thr.textContent = withUnit(mag(r.f?.thrust), 1, "N");
+  c.drag.textContent = withUnit(mag(r.f?.drag), 1, "N");
+  c.g.textContent = withUnit(r.g, 2, "g");
+}
+
+// a small chart of one quantity over mission time: one line per series, its peak marked and labelled on the line itself
+const SETTLE_S = 10;      // cafe/story.py SETTLE_S: the first seconds are the simulation settling from its starting pose
+function lineChart(unit, series) {
+  const W = 380, H = 130;
+  let hi = 0;
+  for (const s of series) for (const r of s.rows) { const v = s.get(r); if (Number.isFinite(v) && r.t >= SETTLE_S) hi = Math.max(hi, v); }      // the axis fits the run after launch settling, as the peaks do
+  for (const s of series) if (Number.isFinite(s.peak?.v)) hi = Math.max(hi, s.peak.v);
+  const d = hi < 5 ? 2 : hi < 50 ? 1 : 0;      // the peak labels' decimals
+  const p10 = 10 ** Math.floor(Math.log10(hi * 1.1 || 1));
+  hi = hi > 0 ? Math.ceil(hi * 1.1 / p10 * 2) / 2 * p10 : 1;      // the top of the axis: a round number a little above the highest value
+  const { s: svg, X, Y } = axes(W, H, 0, hi, "mission time", Number.isInteger(hi) ? 0 : hi >= 1 ? 1 : 2);
+  const placed = [];
+  for (const s of series) {
+    const step = Math.max(1, Math.floor(s.rows.length / 400));
+    const pts = s.rows.filter((r, i) => i % step === 0 && Number.isFinite(s.get(r))).map(r => `${X(r.t)},${Y(Math.min(s.get(r), hi))}`).join(" ");
+    svg.append(svgEl("polyline", { points: pts, fill: "none", stroke: s.color, "stroke-width": 1.8, "stroke-dasharray": s.dash ? "5 4" : "none" }));
+  }
+  for (const s of series) {      // peaks after the lines, so a label is never under another line
+    let p = s.peak;
+    if (!Number.isFinite(p?.v) || !Number.isFinite(p?.t)) {         // the run sent no peak: the highest recorded value of the line
+      p = null;
+      for (const r of s.rows) { const v = s.get(r); if (Number.isFinite(v) && (!p || v > p.v)) p = { v, t: r.t }; }
+    }
+    if (!p) continue;
+    const x = X(p.t), y = Y(p.v), right = x > W * 0.62;
+    svg.append(svgEl("circle", { cx: x, cy: y, r: 3, fill: s.color, class: "peak" }));
+    let ly = y < 20 ? y + 12 : y - 5;
+    while (placed.some(([px, py]) => Math.abs(px - x) < 130 && Math.abs(py - ly) < 11)) ly += 11;      // two labels never print on top of each other
+    placed.push([x, ly]);
+    const n = svgEl("text", { x: right ? x - 6 : x + 6, y: ly, "text-anchor": right ? "end" : "start", class: "plabel" });
+    n.textContent = `${s.name ? s.name + " " : ""}max ${fmt(p.v, d)} ${unit}`;
+    svg.append(n);
+  }
+  cursor(svg, X, H, W);
+  return el("div", { class: "linkcard flat" }, svg);
+}
+
+// where to download a run: each file named, with what is in it
+function dataBlock(kind, id, ids) {
+  const base = `/api/${kind}s/${encodeURIComponent(id)}`;
+  const item = (href, name, what, file) => el("li", {}, el("a", { href, download: file }, name), el("span", {}, what));
+  return el("ul", { class: "data" },
+    kind === "mission" ? ids.map(rid => item(`${base}/drones/${encodeURIComponent(rid)}.csv`, `${rid}.csv`,
+      "One row per second for this robot: position, depth or height, attitude, battery used, and on new runs speed, power and forces.", `${id}-${rid}.csv`)) : null,
+    kind === "mission" ? item(`${base}/events.csv`, "events.csv", "What happens, for every robot: time, robot, what, and where.", `${id}-events.csv`) : null,
+    item(base, `${kind} ${id} (JSON)`, "Everything: the plan, the verdicts and reasons, and every run's track.", `${kind}-${id}.json`));
 }
 
 function rowAt(track, t) { let lo = 0, hi = track.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (track[mid].t <= t) lo = mid; else hi = mid - 1; } return track[lo]; }
 function scrub(t) {
   if (!current) return;
   const { m, ids, color, kindOf, glyphFor } = current, res = m.result;
-  $("#tslider").value = t / current.tmax; $("#tclock").textContent = mmss(t);
+  $("#tslider").value = t / current.tmax; $("#tclock").textContent = hms(t);
+  const head = $("#now-head"); if (head) head.textContent = `At ${hms(t)}`;
+  markStory(t);
   layers.now.clearLayers();
   const pos = {};
   for (const id of ids) {
     const r = rowAt(res.drones[id].track, t);
+    fillNow(id, r);
     pos[id] = [r.lat[0], r.lon[0], r.z[0]];
     const where = kindOf(id) === "uuv" ? `${fmt(-(r.z[0] ?? NaN), 0)} m deep` : kindOf(id) === "uav" ? `${fmt(r.z[0], 0)} m up` : "on the surface";
     // the drawing is turned to the simulated heading (yaw, degrees clockwise from north), which is not always the way it is drifting
@@ -420,14 +560,14 @@ $("#play").onclick = () => {
 };
 
 // small SVG time-series charts: x = mission time, a cursor line follows the scrubber
-function axes(W, H, ylo, yhi, label) {
+function axes(W, H, ylo, yhi, label, d = 0) {
   const s = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "tchart" });
   const T = current?.tmax || 1;
   const X = t => 40 + (t / T) * (W - 50), Y = v => 8 + (1 - (v - ylo) / ((yhi - ylo) || 1)) * (H - 26);
   s.append(svgEl("line", { x1: 40, x2: W - 10, y1: H - 18, y2: H - 18, class: "axis" }));
   const txt = (x, y, a, t) => { const n = svgEl("text", { x, y, "text-anchor": a, class: "tick" }); n.textContent = t; s.append(n); };
-  txt(36, Y(ylo) + 4, "end", fmt(ylo, 0)); txt(36, Y(yhi) + 4, "end", fmt(yhi, 0));
-  txt(W - 10, H - 4, "end", mmss(T)); txt(40, H - 4, "start", label);
+  txt(36, Y(ylo) + 4, "end", fmt(ylo, d)); txt(36, Y(yhi) + 4, "end", fmt(yhi, d));
+  txt(W - 10, H - 4, "end", hms(T)); txt(40, H - 4, "start", label);
   return { s, X, Y, txt };
 }
 function cursor(s, X, H, W) { s.append(svgEl("line", { x1: X(0), x2: X(0), y1: 4, y2: H - 18, class: "cursor", "data-w": W })); }
@@ -664,7 +804,7 @@ function renderSitl(missionId) {
           const all = Object.entries(e.result.drones).flatMap(([k, d]) => (d.autopilot_messages || []).map(m => `${k} t=${m.t}s  ${m.text}`));
           msgs.textContent = all.join("\n"); msgs.hidden = !all.length;
           $("#emu-detail").replaceChildren(el("p", {}, "The run flown by the firmware is open on the Mission page: ", el("a", { href: "#plan" }, "see it there"), "."));
-          location.hash = "plan"; showResult({ mission: e.mission, result: e.result });
+          location.hash = "plan"; showResult({ id, kind: "emulation", mission: e.mission, result: e.result });
           break;
         }
         status.textContent = `${st.step || st.state}, ${Math.round((st.progress || 0) * 100)}%`;

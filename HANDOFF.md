@@ -6,6 +6,14 @@ Written by the lead session when the user paused it to hand the work to another 
 
 The lead paused here at the user's request, mid round 8. Everything below is exact, except that **round 8, then round 9, then round 10, then round 11, then round 12, then round 13, then round 14 (and then rounds 15, 16, 17, 18, 19, 20, 21, 22 and 23, the newest block first) have since been fixed and merged** (the next blocks); the branch-by-branch list after it is history.
 
+### 2026-11-30: the app shows what happens and the forces; live at :8740 (read this block first for the app; the block below for the simulator)
+
+The owner asked for one evening's work (limit 22:00): put in a model, see "x then y then z", where it goes, the forces, all the data, easy to use. Done on branch `mission-story` (from `premission-step4`), DECISIONS 1114 to 1116.
+- **What exists:** `cafe/story.py` (timeline and peaks), telemetry in the track (`cafe/mission.py` `_telemetry`, `cafe/dyn.py` `step`), two CSV endpoints in `cafe/app.py`, the Result pane in `cafe/static/`, `docs/MISSION_DATA.md`, `tests/test_story.py`.
+- **Live:** :8740 runs this branch's `cafe/`. Backup of what was there: `~/work/cafe/backup-2026-11-30/` on homebase (code, config, compose file). To go back: copy `cafe/` back to `~/work/cafe/src/` and `cd ~/services/cafe && docker compose up -d --force-recreate`.
+- **Staging:** containers `cafe-stage` (:8741) and `cafe-stage-worker`, data in `~/work/cafe/stage/` (1.4 GB). Safe to remove once nobody needs it: `docker rm -f cafe-stage cafe-stage-worker` and delete the directory (the owner's yes first).
+- **Not done or not proven:** the full gate, mypy and mutation were not run on this branch (ruff and five test files were); adding a new robot on the new code was not seen through to the end (the CFD takes 2 to 3 hours); a mission simulates at about real time (a 12 min three-robot mission took 18 min on 4 CPUs); the sample Skiff capsizes in its first second in the nominal run at 10N 95W on 2023-03-07 (seen, not looked into; the code before does the same); the forces are the nominal run only, not each Monte Carlo run.
+
 ### Stopped 2026-11-25 (the owner switched accounts): read this block first
 
 - **Where the code is:** `premission-step4` = `hull-rans` (fast-forwarded 2026-11-25), pushed to `origin` with `scale-ladder` (merged in). Nothing is running: no job of ours on orca or homebase, no agent.

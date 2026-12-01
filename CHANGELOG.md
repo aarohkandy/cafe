@@ -2,6 +2,7 @@
 
 ## Unreleased (premission-step4)
 
+- The app: a mission result has a timeline of what happens (`events`), per-second forces, speed, power and g-load for the nominal run, their peaks, and CSV downloads; the Result pane shows them (`cafe/story.py`, `docs/MISSION_DATA.md`); live at :8740; DECISIONS 1114 to 1116.
 - `bench/throughput.py all` stops at once when the environment cache is missing; the BRIEF 2.1 finding never rounds a share up to the floor it misses; DECISIONS 459, 460.
 - `PM_RUNTIME=proot` for `bin/pmx.sh` and `pm.sh`, `bin/proot_run.sh`, `bin/orca_sync.sh`: run cafe jobs on a worker with no docker (orca); DECISIONS 458, `docs/ORCA_RUNNER.md`. Hardened after review: the job runs in its own process group and stops on TERM/INT/HUP, stale `run.*` temp directories are swept at start, `orca_sync.sh` checks the root filesystem itself and not only `root.done`, `bin/orca_suite.sh` runs the suite. All of it stays inside `~/cafe-worker` (the runners refuse otherwise), and `bin/orca_ready.sh` is the go check.
 - Orca: `bin/orca_gate.sh <K> <tag> [--cov]` and `bin/proot_suite.sh` run the suite as K separate proot jobs (one pytest process each, shares from `cafe/pm/shares.py`) then the real-time tests; `bin/pmx.sh` takes `PM_ENTRY=proot_suite.sh` (proot only; the docker command is unchanged); DECISIONS 517, `docs/ORCA_RUNNER.md`.

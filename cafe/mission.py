@@ -15,7 +15,7 @@ z: altitude (m, up) for quads, depth (m, down) for subs, ignored for boats. Foll
 import datetime as dt, time
 import numpy as np
 
-from cafe import ctrl, dyn, env as envm
+from cafe import ctrl, dyn, story, env as envm
 from cafe.pm.jsonio import load_json
 from cafe.pm import vv
 from cafe.vehicle import RHO, G
@@ -132,6 +132,8 @@ class Drone:
         self.fail = np.full(B, "", dtype=object)
         self.max_depth = np.zeros(B); self.max_roll = np.zeros(B); self.sat = np.zeros(B); self.cur_max = np.zeros(B)
         self.track = []
+        self.stopped = False
+        self.last = self.last_cmd = None          # the last physics step's return and command, read by the 1 Hz record
         fmin = ctrl.fin_min_speed(v)
         self.loiter_r = 0.0
         if k == "uuv" and ctrl.family(v) == "steered":
@@ -279,7 +281,7 @@ class World:
                 parked = d.done
                 if parked.any():
                     keep = (d.st.p.copy(), d.st.v.copy(), d.st.w.copy(), d.st.q.copy(), d.st.energy_wh.copy())
-                d.dyn.step(d.st, cmd, envd, d.dt, None if deep else d.waves)
+                d.last, d.last_cmd = d.dyn.step(d.st, cmd, envd, d.dt, None if deep else d.waves), cmd
                 if parked.any():
                     # finished drones are recovered/landed: frozen where they finished, no more battery use
                     for arr, old in zip((d.st.p, d.st.v, d.st.w, d.st.q, d.st.energy_wh), keep):
@@ -297,7 +299,7 @@ class World:
                                     pitch=eul[:8, 1].round(1).tolist(), yaw=eul[:8, 2].round(1).tolist(),
                                     wh=d.st.energy_wh[:8].round(2).tolist(), leg=d.leg[:8].tolist(),
                                     wind=np.round(d.env["wind_ne"][0], 2).tolist(),
-                                    current=np.round(d.env["current_ne"][0], 3).tolist()))
+                                    current=np.round(d.env["current_ne"][0], 3).tolist(), **_telemetry(d)))
             for lk in self.links:
                 lk.record(t)
             self.next_rec += 1.0
@@ -594,6 +596,21 @@ def _advice(d, why, cap, reserve, mission):
     return out
 
 
+def _telemetry(d):
+    """The nominal run's (sample 0) speed, power, g-load, throttle and body-frame forces at this instant, for the 1 Hz track. A finished (parked) or
+    dead robot is held where it stopped and not driven: its forces, power and speed are zero and it has no g-load reading (None)."""
+    z3 = [0.0, 0.0, 0.0]
+    stop = {} if d.stopped or not d.fail[0] else dict(stop=str(d.fail[0]))     # the row where the nominal run first failed
+    d.stopped = d.stopped or bool(stop)
+    if d.last is None:
+        return stop
+    run = bool(d.st.alive[0]) and not bool(d.done[0])
+    f = {k: np.round(d.last["forces"][k][0], 2).tolist() if run else z3 for k in ("thrust", "drag", "fluid", "wind")}
+    return dict(spd=round(float(np.linalg.norm(d.st.v[0])), 2) if run else 0.0, spd_w=round(float(np.linalg.norm(d.last["v_r"][0])), 2) if run else 0.0,
+                pw=round(float(d.last["power"][0]), 1) if run else 0.0, g=round(float(np.linalg.norm(d.st.accel_body[0])) / G, 3) if run else None,
+                thr=round(float(np.abs(d.last_cmd[0]).max()), 3) if run else 0.0, f=f, **stop)
+
+
 def _summary(d, mission, t_end):
     v, B = d.veh, d.st.p.shape[0]
     reserve = mission.get("reserve", 0.15)
@@ -650,7 +667,8 @@ def _summary(d, mission, t_end):
         max_roll_deg_p50=float(np.median(d.max_roll)), hs_p50=float(np.median(d.hs)),
         cruise_mps=float(d.ap.v_cruise[0]), max_mps=float(d.ap.v_max),
         saturated_frac=float(np.median(d.sat) / max(t_end, 1)),
-        sources=v.sources, track=d.track)
+        sources=v.sources, track=d.track, events=story.events(d.track, d.legs, v.kind, float(cap[0]), reserve, str(d.fail[0]), t_end),
+        peaks=story.peaks(d.track))
 
 
 if __name__ == "__main__":

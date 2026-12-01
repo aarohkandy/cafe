@@ -246,7 +246,8 @@ class Dynamics:
         v_r = st.v - uf
         nu_r = np.concatenate([v_r, st.w], 1)
         tau = np.zeros((B, 6))
-        tau[:, :3] += bmtv(R, np.broadcast_to([0, 0, (veh.mass + self.trim_kg) * G], (B, 3)))
+        weight = bmtv(R, np.broadcast_to([0, 0, (veh.mass + self.trim_kg) * G], (B, 3)))
+        tau[:, :3] += weight
         rho_w = np.broadcast_to(np.asarray(env.get("rho_water", self.rho), float), (B,))     # in-situ, per sample
         archimedes = np.column_stack([np.zeros(B), np.zeros(B), -rho_w * G * veh.volume])
         Fa, Ma, power = self.actuator_forces(st, v_r)
@@ -257,6 +258,8 @@ class Dynamics:
         if veh.linear_damp is not None:
             tau -= veh.linear_damp * nu_r
         wet = None
+        fluid = np.zeros((B, 3))           # what the water adds in the body frame (buoyancy, wave pressure, flow acceleration), for the telemetry
+        wind_f = np.zeros((B, 3))
         submerged = (veh.panels is not None and waves is not None and veh.kind == "uuv"
                      and (st.p[:, 2] - self.half_h).min() > 1.2 * self.crest(waves))
         if submerged:
@@ -264,23 +267,31 @@ class Dynamics:
             # longer than the hull the wave force is Froude-Krylov rho*V*a_fluid (added-mass part below)
             Fb = bmtv(R, archimedes)
             tau[:, :3] += Fb; tau[:, 3:] += np.cross(veh.cob, Fb)
+            fluid = fluid + Fb
             if "flow_acc_ned" in env:
                 Ffk = self.rho * veh.volume * bmtv(R, env["flow_acc_ned"])
-                tau[:, :3] += Ffk + bmtv(R, env["flow_acc_ned"]) @ self.A[:3, :3].T
+                Fw = Ffk + bmtv(R, env["flow_acc_ned"]) @ self.A[:3, :3].T
+                tau[:, :3] += Fw
+                fluid = fluid + Fw
         elif veh.panels is not None and waves is None:
             # deep: waves can't reach, panels would just integrate to Archimedes -> do it exactly
             Fb = bmtv(R, archimedes)
             tau[:, :3] += Fb; tau[:, 3:] += np.cross(veh.cob, Fb)
+            fluid = fluid + Fb
         elif veh.panels is not None:
             Fp, Mp, wet = self.panel_forces(st, R, waves, st.t, rho_w)
             tau[:, :3] += Fp; tau[:, 3:] += Mp
+            fluid = fluid + Fp
             if "flow_acc_ned" in env:   # diffraction/added-mass part of the wave force on the accelerating fluid
-                tau[:, :3] += bmtv(R, env["flow_acc_ned"]) @ self.A[:3, :3].T
+                Fw = bmtv(R, env["flow_acc_ned"]) @ self.A[:3, :3].T
+                tau[:, :3] += Fw
+                fluid = fluid + Fw
         if veh.windage is not None and "wind_ned" in env:
             wr = bmtv(R, env["wind_ned"]) - st.v
             wr[:, 2] = 0
             rho_a = np.reshape(env.get("rho_air", 1.2), (-1, 1))
-            tau[:, :3] += 0.5 * rho_a * veh.windage * wr * np.abs(wr)
+            wind_f = 0.5 * rho_a * veh.windage * wr * np.abs(wr)
+            tau[:, :3] += wind_f
         # Coriolis, rigid body and added mass (Fossen 2011 eqs 3.57, 6.43), by the implicit midpoint rule while every
         # other force stays explicit (operator splitting): the midpoint rule keeps quadratic invariants, so a torque-free
         # body conserves kinetic energy and |H| exactly; explicit Euler grew both at O(dt) (1.6 % in 10 s at 2 ms).
@@ -320,4 +331,4 @@ class Dynamics:
         if veh.kind == "uav":
             st.alive &= st.p[:, 2] < 0.0          # touched the sea surface (z down)
         st.t += dt
-        return dict(power=total_w, wet=wet)
+        return dict(power=total_w, wet=wet, v_r=v_r, forces=dict(thrust=Fa, drag=Fd, fluid=fluid, wind=wind_f, weight=weight))

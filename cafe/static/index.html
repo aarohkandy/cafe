@@ -42,7 +42,11 @@
 
         <section class="block">
           <h3>Robots</h3>
-          <p class="empty">Add a robot, then click the map where it starts.</p>
+          <ol class="empty steps">
+            <li>Pick a robot below and press <b>Add to mission</b>.</li>
+            <li>Click the map where it starts, then <b>Go to a point</b> and click where it goes.</li>
+            <li>Press <b>Run the simulation</b>. The answer opens under Result.</li>
+          </ol>
           <div id="fleet"></div>
           <div class="adder"><select id="add-pick" aria-label="Robot to add"></select><button id="add-drone">Add to mission</button></div>
           <p class="hint">Yours is not in the list? <a href="#hangar">Set it up under Robots</a>.</p>
@@ -67,7 +71,7 @@
       </div>
 
       <div class="pane" id="pane-result">
-        <p class="empty" style="padding-top:18px">Nothing simulated yet. Plan a mission, then run it.</p>
+        <p class="empty" style="padding-top:18px">No result yet. On the Plan tab, add a robot and its route, then press <b>Run the simulation</b>. Or open a finished run from <b>Earlier runs</b> below.</p>
         <div id="results"></div>
         <label class="past">Earlier runs <select id="past-runs"></select></label>
       </div>
