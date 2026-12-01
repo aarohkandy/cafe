@@ -530,6 +530,9 @@ def check_fleet(body):
                     raise HTTPException(400, f"{x['id']} follows '{l.get('target')}', which isn't in this mission")
                 if l["target"] == x["id"]:
                     raise HTTPException(400, f"{x['id']} can't follow itself")
+                off = l.get("offset", [0, 0, 0])      # read as three numbers by `mission._targets`; anything else failed there, in the worker
+                if not (isinstance(off, list) and len(off) == 3 and all(finite_real(v) for v in off)):
+                    raise HTTPException(400, f"{x['id']}: step {k} (follow): offset must be three numbers [north, east, up] in metres")
                 follows.setdefault(x["id"], set()).add(l["target"])
     leaders = {x["id"] for x in drones if any(l["type"] != "follow" for l in x["legs"])}
     for start in follows:                       # every chain must reach a drone with a real task

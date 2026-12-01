@@ -401,6 +401,20 @@ def test_d5_a_links_window_is_finite_and_not_negative(fleet, field, bad):
     assert f"link a-b: {field} must be a number of minutes, 0 or more" in refused(a.check_fleet, body)
 
 
+@pytest.mark.parametrize("bad", [5, "0,0,5", [0, 0], [0, 0, 0, 0], [0, 0, "5"], [0, 0, float("nan")], [0, 0, True], None], ids=repr)
+def test_d5_a_follow_offset_is_three_finite_numbers(fleet, bad):
+    """Before: any `offset` was accepted, and a wrong one failed in the worker when `mission._targets` read it as three numbers."""
+    a, drone, good = fleet
+    leg = dict(type="follow", target="b", minutes=5, offset=bad)
+    assert "a: step 1 (follow): offset must be three numbers" in refused(a.check_fleet, dict(good, drones=[dict(drone("a"), legs=[leg]), drone("b")]))
+
+
+def test_d5_a_follow_offset_it_took_it_takes(fleet):
+    a, drone, good = fleet
+    for kw in (dict(), dict(offset=[0, 0, 30]), dict(offset=[-5.5, 2, 0])):
+        assert a.check_fleet(dict(good, drones=[dict(drone("a"), legs=[dict(type="follow", target="b", minutes=5, **kw)]), drone("b")]))
+
+
 def test_d5_a_links_window_it_took_it_takes(fleet):
     a, drone, good = fleet
     for kw in (dict(), dict(from_min=0, until_min=22), dict(from_min=5.5), dict(until_min=None, from_min=None)):
