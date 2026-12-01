@@ -67,11 +67,13 @@ def drag_sigma(v):
     (round 21 merge; batch D had it as the cap alone): the trusted ones combine as `hypot(0.10, the worst)`, still never above the estimate's 0.30, which an
     index of 0.283 to 0.3 would reach or pass, so the spread never narrows as the index worsens (`tests/test_round21_d.py` holds the constants to that). A
     negative index is untrusted too (`vv.gci_value` reads it as inf). A resistance has its `resistance_gci` always (`vehicle.build` sets it), and a missing
-    one is no index; a missing `lift_gci` is no lift study, not a converged one."""
+    one is no index; a missing `lift_gci` is no lift study, not a converged one. `aoa_gci` is the worst drag index of the incidence study's own directions
+    (`vehicle.build`): `hangar.grid_warning` counts them, so they are read here too and its sentence "the mission takes the spread of an estimate" is true
+    (final review C-2). Every index is read through `vehicle.grid_index`: a study with no stored refinement ratio has none."""
     if v.resistance is not None:
         gcis = [v.limits.get("resistance_gci")]
     elif v.sources.get("drag") == "cfd":
-        gcis = [c[3] for c in v.drag.values()] + ([v.limits["lift_gci"]] if "lift_gci" in v.limits else [])
+        gcis = [c[3] for c in v.drag.values()] + [v.limits[k] for k in ("lift_gci", "aoa_gci") if k in v.limits]
     else:
         return SIG["drag_est"]
     if not all(vv.gci_trusted(g) for g in gcis):

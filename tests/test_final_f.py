@@ -27,6 +27,18 @@ def test_c4_a_solid_sub_or_boat_says_it_is_not_checked_against_pressure(kind, mo
         hangar.fea_cases(kind, BALL, spec, None, {}, tmp_path)
 
 
+def test_c4_the_reason_is_a_not_checked_one_and_the_hangar_prints_it_without_fea_failed(monkeypatch, tmp_path):
+    """The lead's follow-up to C-4: the refusal was wrapped as "structure NOT checked: FEA failed (ValueError: ...)", though no solve failed. Both refusals
+    are `fea.NotChecked` (a ValueError), and `hangar.run` prints that reason as it is."""
+    import inspect
+    with pytest.raises(fea.NotChecked):
+        fea.solve(BALL, "solid", "al6061", pressure=lambda c, n: np.full(len(c), 1e5))
+    with pytest.raises(fea.NotChecked):
+        hangar.fea_cases("uuv", BALL, dict(SPEC, structure="solid"), None, {}, tmp_path)
+    src = inspect.getsource(hangar.run)
+    assert src.index("except fea.NotChecked as e:") < src.index("FEA failed (") and 'msg = f"structure NOT checked: {e}"' in src
+
+
 def quad():
     mesh, parts, hints = shapes.build("quad", shapes.defaults("quad"))
     spec = dict(geom.SAMPLES["quad"]["spec"], wheelbase=hints["wheelbase"])
@@ -81,6 +93,18 @@ def test_c6_a_body_part_that_does_not_touch_the_arm_keeps_the_two_percent_rule(m
     u = (r1 - r0) / np.linalg.norm(r1 - r0)
     fixed = got["kw"]["fixed"]
     assert fixed(np.array([r0 + 0.004 * u]))[0] and not fixed(np.array([r0 + 0.02 * u]))[0]
+
+
+def test_c6_an_arm_wholly_inside_the_body_box_keeps_the_two_percent_rule(monkeypatch, tmp_path):
+    """The lead's follow-up to C-6: a body part whose bounds hold the whole arm, motor end included (an uploaded design can have one), would clamp every
+    node of the arm, the loaded one too. Then nothing is left free, so the old rule stands."""
+    parts = dict(quad()[1])
+    parts["body"] = trimesh.creation.box([5.0, 5.0, 5.0])
+    got, _ = arm_call(monkeypatch, tmp_path, parts)
+    r0, r1 = hangar._ends(parts["arm"])
+    u = (r1 - r0) / np.linalg.norm(r1 - r0)
+    fixed = got["kw"]["fixed"]
+    assert fixed(np.array([r0 + 0.004 * u]))[0] and not fixed(np.array([r0 + 0.02 * u]))[0] and not fixed(np.array([r1]))[0]
 
 
 def test_c6_the_arm_stress_and_deflection_fall_by_the_length_that_is_no_longer_free(monkeypatch, tmp_path):

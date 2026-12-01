@@ -163,8 +163,8 @@ def fea_cases(kind, m_flu, spec, veh, parts, work):
     work = pathlib.Path(work)
 
     if kind in ("uuv", "usv") and structure == "solid":      # the pressure cases need a shell (fea.solve refuses a pressure load on a solid)
-        raise ValueError("a solid part is not checked against pressure, so the depth limit and the slamming check are not applied: "
-                         "build the hull as a hollow shell to check it")
+        raise fea.NotChecked("a solid part is not checked against pressure, so the depth limit and the slamming check are not applied: "
+                             "build the hull as a hollow shell to check it")
 
     def run(key, part, struct, **kw):
         r = fea.solve(part, struct, mat, t if struct == "shell" else None, workdir=work / key, **kw)
@@ -229,7 +229,8 @@ def fea_cases(kind, m_flu, spec, veh, parts, work):
             axis = (r1 - r0) / np.linalg.norm(r1 - r0)
             root = lambda nd: (nd - r0) @ axis <= 0.02 * np.linalg.norm(r1 - r0)
             body = parts.get("body")
-            if body is not None and ((arm.vertices >= body.bounds[0]) & (arm.vertices <= body.bounds[1])).all(1).any():
+            inside = lambda x: ((x >= body.bounds[0]) & (x <= body.bounds[1])).all(-1)
+            if body is not None and inside(arm.vertices).any() and not inside(r1):      # the motor end is outside the body: something is left free
                 # the arm is clamped where it leaves the body: the length inside the body is not part of the cantilever (C-6); the arm ending
                 # in the body box is what makes this the right clamp, so a body that does not touch it keeps the 2 % rule above
                 lo, hi = body.bounds
@@ -380,6 +381,9 @@ def run(design_dir, skip=()):
               if kind == "uuv":
                   lim["crush_depth_m"] = res["fea"]["crush_depth"]
                   lim["rated_depth_m"] = res["fea"]["rated_depth"]
+          except fea.NotChecked as e:              # a check that is not made for this part, with its reason: not a solve that failed
+            msg = f"structure NOT checked: {e}"
+            res["warnings"].append(msg); job.log("warning: " + msg)
           except Exception as e:
             msg = f"structure NOT checked: FEA failed ({type(e).__name__}: {str(e)[-200:]}); no depth limit applied"
             res["warnings"].append(msg); job.log("warning: " + msg)

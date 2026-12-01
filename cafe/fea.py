@@ -259,6 +259,11 @@ def _mean_rigid_equations(r, mn, max_nodes=600):
     return out
 
 
+class NotChecked(ValueError):
+    """A structure check that is not made for this part, with the reason in its message: not a solve that failed. The Hangar prints it as it is
+    (`hangar.run`), where any other error reads "FEA failed" (final review C-4)."""
+
+
 def _positive_finite(x: Any) -> bool:
     """x is a real number (not a bool) above 0 and not infinite."""
     return isinstance(x, (int, float, np.floating, np.integer)) and not isinstance(x, bool) and 0 < x < np.inf
@@ -289,7 +294,7 @@ def solve(m: Any, structure: str, material: Any, thickness: Any = None, pressure
     reported, because a wall moved outward changes the section."""
     # refused before gmsh runs (minutes on a large hull), never as a TypeError from the f-string that writes the section, or as a load that is dropped
     if pressure is not None and structure != "shell":
-        raise ValueError("a pressure load needs a shell: a solid part is solved without it (the load would be dropped and the stress read 0), so a solid "
+        raise NotChecked("a pressure load needs a shell: a solid part is solved without it (the load would be dropped and the stress read 0), so a solid "
                          "part is not checked against pressure")
     if structure == "shell" and not _positive_finite(thickness):
         raise ValueError(f"a shell needs a wall thickness: a finite number of metres above 0, not {thickness!r}")
