@@ -19,35 +19,46 @@ LOCK = threading.Lock()
 MAX_SESSIONS = 4
 MAX_DRONES = 12
 IDLE_S = 3600
+BUILDING = 0          # sessions being built (their World takes minutes to load): they hold a slot from the cap check on, so concurrent creates cannot pass it together
 
 
 def create(body, load_vehicle):
+    global BUILDING
     with LOCK:
         for sid in [k for k, s in SESSIONS.items() if time.time() - s["used"] > IDLE_S]:
             SESSIONS.pop(sid)
-        if len(SESSIONS) >= MAX_SESSIONS:
+        if len(SESSIONS) + BUILDING >= MAX_SESSIONS:
             raise ValueError("too many live sessions open; end one first")
-    drones, links = body.get("drones"), body.get("links") or []
-    if not (all(isinstance(v, list) and all(isinstance(x, dict) for x in v) for v in (drones, links)) and isinstance(body.get("t0"), str)):
-        raise ValueError("drones must be a list of objects, links a list of objects and t0 a date-time string")
-    if not (1 <= len(drones) <= MAX_DRONES):
-        raise ValueError(f"a live session takes 1 to {MAX_DRONES} drones")
-    from cafe import env as envm
-    import datetime as dt
-    t0 = dt.datetime.fromisoformat(body["t0"])
-    # A session's weather and ocean are loaded when it is created (two days of 3-D HYCOM took ~15 min on first
-    # use), and a session ends after an hour idle, so it covers `hours` (default 6) rather than all it could.
-    hours = body.get("hours", 6)
-    if isinstance(hours, bool) or not isinstance(hours, (int, float)) or not (0.5 <= hours <= 48):
-        raise ValueError("hours must be a number from 0.5 to 48")
-    avail = envm.hours_after(t0)          # a World of H hours reads weather out to t0 + H + 2 h (mission.World)
-    mission = dict(t0=body["t0"], max_hours=max(0.5, min(float(hours), avail - 2)), samples=1, seed=body.get("seed", 0), links=links,
-                   drones=[dict(id=x["id"], vehicle=load_vehicle(x["design"]), start=x["start"],
-                                legs=[{"type": "external"}]) for x in body["drones"]])
-    w = World(mission, B=1)
-    sid = uuid.uuid4().hex          # the id is the only key to the session: keep it unguessable
-    with LOCK:
-        SESSIONS[sid] = dict(world=w, used=time.time(), lock=threading.Lock())
+        BUILDING += 1
+    reserved = True
+    try:
+        drones, links = body.get("drones"), body.get("links") or []
+        if not (all(isinstance(v, list) and all(isinstance(x, dict) for x in v) for v in (drones, links)) and isinstance(body.get("t0"), str)):
+            raise ValueError("drones must be a list of objects, links a list of objects and t0 a date-time string")
+        if not (1 <= len(drones) <= MAX_DRONES):
+            raise ValueError(f"a live session takes 1 to {MAX_DRONES} drones")
+        from cafe import env as envm
+        import datetime as dt
+        t0 = dt.datetime.fromisoformat(body["t0"])
+        # A session's weather and ocean are loaded when it is created (two days of 3-D HYCOM took ~15 min on first
+        # use), and a session ends after an hour idle, so it covers `hours` (default 6) rather than all it could.
+        hours = body.get("hours", 6)
+        if isinstance(hours, bool) or not isinstance(hours, (int, float)) or not (0.5 <= hours <= 48):
+            raise ValueError("hours must be a number from 0.5 to 48")
+        avail = envm.hours_after(t0)          # a World of H hours reads weather out to t0 + H + 2 h (mission.World)
+        mission = dict(t0=body["t0"], max_hours=max(0.5, min(float(hours), avail - 2)), samples=1, seed=body.get("seed", 0), links=links,
+                       drones=[dict(id=x["id"], vehicle=load_vehicle(x["design"]), start=x["start"],
+                                    legs=[{"type": "external"}]) for x in body["drones"]])
+        w = World(mission, B=1)
+        sid = uuid.uuid4().hex          # the id is the only key to the session: keep it unguessable
+        with LOCK:                      # the slot passes from "being built" to "open" in one step
+            BUILDING -= 1
+            reserved = False
+            SESSIONS[sid] = dict(world=w, used=time.time(), lock=threading.Lock())
+    finally:
+        if reserved:                    # a build that failed gives its slot back
+            with LOCK:
+                BUILDING -= 1
     return sid, state(w)
 
 
@@ -57,6 +68,13 @@ def get(sid):
         raise KeyError(sid)
     s["used"] = time.time()
     return s
+
+
+def snapshot(sid):
+    """The state of a session, read under its lock: a step of up to 30,000 ticks changes the arrays `state` reads, and a reply must not mix two ticks."""
+    s = get(sid)
+    with s["lock"]:
+        return state(s["world"])
 
 
 def step(sid, seconds, targets):

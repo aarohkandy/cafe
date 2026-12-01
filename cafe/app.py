@@ -4,11 +4,13 @@ responsive and jobs survive a restart.
     uvicorn cafe.app:app --host 0.0.0.0 --port 8000
 """
 import csv, datetime as dt, io, json, math, os, pathlib, re, shutil, subprocess, sys, threading, time, uuid
+from typing import Optional
 import numpy as np
 import trimesh
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 
 from cafe import atomic, geom, shapes, story, env as envm
 from cafe.pm.jsonio import finite_real, load_json   # stdlib only: the live image has no pyyaml, which `cafe.pm.config` imports
@@ -26,6 +28,7 @@ DESIGNS, MISSIONS = WORK / "designs", WORK / "missions"
 STATIC = pathlib.Path(__file__).parent / "static"
 KINDS = ("uuv", "usv", "uav")
 app = FastAPI(title="cafe")
+app.add_middleware(GZipMiddleware, minimum_size=1000)    # a mission's result is 0.4 to 1.3 MB of JSON: uncompressed it took 43 s to reach a laptop over the lab network (final review L-1)
 
 
 @app.exception_handler(ValueError)
@@ -58,17 +61,30 @@ def _startup():
     MISSIONS.mkdir(parents=True, exist_ok=True)
     EMU.mkdir(parents=True, exist_ok=True)
     for key, (shape, spec) in SHAPE_SAMPLES.items():
-        d = DESIGNS / f"sample-{key}"
-        if not d.exists():
-            _make_shape_design(d, shape, shapes.defaults(shape), dict(spec, sample=True))
+        _sample(DESIGNS / f"sample-{key}", lambda t, shape=shape, spec=spec: _make_shape_design(t, shape, shapes.defaults(shape), dict(spec, sample=True)))
     for key, s in geom.SAMPLES.items():
-        d = DESIGNS / f"sample-{key}"
-        if s.get("hangar", True) and not d.exists():
-            d.mkdir()
-            s["make"]().export(d / "mesh.stl")
-            spec = dict(s["spec"], kind=s["kind"], sample=True, units="m")
-            atomic.write_json(d / "spec.json", spec)
-            atomic.write_json(d / "status.json", dict(state="queued", step="waiting", progress=0.0, updated=time.time()))
+        if s.get("hangar", True):
+            _sample(DESIGNS / f"sample-{key}", lambda t, s=s: _make_geom_sample(t, s))
+
+
+def _sample(d, build):
+    """An example design that is not there with its spec.json is built (a restart or a full disk between the folder and the spec leaves a half-made one that
+    the list skips and that nothing rebuilt, so every sample mission failed: final review D-10). It is built beside the designs folder (the worker looks only inside
+    it) and renamed into place, so the worker and the list never see it half-made."""
+    if (d / "spec.json").exists():
+        return
+    shutil.rmtree(d, ignore_errors=True)
+    tmp = d.parent.parent / ".building" / d.name
+    shutil.rmtree(tmp, ignore_errors=True)
+    build(tmp)
+    os.replace(tmp, d)
+
+
+def _make_geom_sample(d, s):
+    d.mkdir(parents=True)
+    s["make"]().export(d / "mesh.stl")
+    atomic.write_json(d / "spec.json", dict(s["spec"], kind=s["kind"], sample=True, units="m"))
+    atomic.write_json(d / "status.json", dict(state="queued", step="waiting", progress=0.0, updated=time.time()))
 
 
 # ------------------------------------------------------------------ designs
@@ -155,8 +171,25 @@ def clean_spec(s, need):
     return out
 
 
+MAX_UPLOAD = geom.MAX_MODEL_BYTES     # bytes of an uploaded model (200 MB); a larger file is a 413
+PARSING = threading.Semaphore(2)      # at most two models are parsed at once: each is held in memory whole, and the box has 32 GB for everything
+
+
+def _save_upload(f, dest):
+    """Copy an upload to `dest` in 1 MB pieces, stopping at MAX_UPLOAD (a 413), so one upload never holds a second whole copy in memory."""
+    n = 0
+    with open(dest, "wb") as out:
+        while chunk := f.read(1 << 20):
+            n += len(chunk)
+            if n > MAX_UPLOAD:
+                raise HTTPException(413, f"the model file is over {MAX_UPLOAD // (1 << 20)} MB, the most one upload may be; simplify it or export a coarser mesh")
+            out.write(chunk)
+
+
 @app.post("/api/designs")
-async def create_design(mesh: UploadFile = File(...), spec: str = Form(...)):
+def create_design(mesh: UploadFile = File(...), spec: str = Form(...)):
+    """A plain `def`: FastAPI runs it in its thread pool. Parsing a model (trimesh, a boolean union, gmsh) takes seconds to minutes, and as an `async def` it
+    ran on the event loop and every other request waited for it (final review D-3)."""
     try:
         s = load_json(spec, parse_constant=lambda c: (_ for _ in ()).throw(ValueError(c)))   # no NaN/Infinity
     except ValueError as e:
@@ -171,12 +204,17 @@ async def create_design(mesh: UploadFile = File(...), spec: str = Form(...)):
     d = DESIGNS / did
     d.mkdir(parents=True)
     raw = d / f"upload{suffix}"
-    raw.write_bytes(await mesh.read())
+    shown = pathlib.Path(mesh.filename or "model").name[:80]        # what the user called it, never the server's path
     try:
-        m = geom.load(raw, s.get("units", "auto"), s.get("forward", "+x"), s.get("up", "+z"), s["kind"])
+        _save_upload(mesh.file, raw)
+        with PARSING:
+            m = geom.load(raw, s.get("units", "auto"), s.get("forward", "+x"), s.get("up", "+z"), s["kind"])
+    except HTTPException:
+        shutil.rmtree(d, ignore_errors=True)
+        raise
     except Exception as e:
-        shutil.rmtree(d)
-        raise HTTPException(400, f"couldn't read the model: {e}")
+        shutil.rmtree(d, ignore_errors=True)
+        raise HTTPException(400, f"couldn't read {shown}: {str(e).removeprefix(raw.name + ': ').replace(raw.name, shown)}")
     if not s.get("mass"):                               # subs and gliders are trimmed neutral
         if not m.is_watertight:
             shutil.rmtree(d)
@@ -272,8 +310,10 @@ def get_design(did: str):
 def delete_design(did: str):
     d = _design_dir(did)
     _not_sample(d, "deleted")
-    if (_read(d / "status.json") or {}).get("state") == "running":
-        raise HTTPException(409, "this design is being characterized right now; wait for it to finish")
+    state = (_read(d / "status.json") or {}).get("state")
+    if state in ("running", "queued"):
+        raise HTTPException(409, "this design is " + ("being characterized right now" if state == "running" else "waiting to be characterized")
+                            + " (there is no cancel); wait for it to finish, then delete it")
     shutil.rmtree(d)
     return {"deleted": did}
 
@@ -282,6 +322,8 @@ def delete_design(did: str):
 def rerun_design(did: str):
     d = _design_dir(did)
     _not_sample(d, "re-run")
+    if (_read(d / "status.json") or {}).get("state") in ("running", "queued"):
+        raise HTTPException(409, "this design is already waiting or being characterized; it can be re-run once that has finished")
     atomic.write_json(d / "status.json", dict(state="queued", step="waiting", progress=0.0, updated=time.time()))
     return _design_summary(d)
 
@@ -307,6 +349,22 @@ def design_mesh(did: str, case: str = ""):
 
 # ------------------------------------------------------------------ environment
 
+def _utc_naive(t, what="t0"):
+    """A date-time string as a NAIVE UTC datetime, the one reading every route takes a time through. The weather catalogue's keys are naive UTC datetimes, so an
+    aware one (`...Z`, `+00:00`, which Python 3.12 reads) was a TypeError at the first `t - t0` and a 500 (or a mission that failed in the worker): a value with a
+    zone is converted to UTC and loses it; one that does not parse is a 400."""
+    try:
+        t = dt.datetime.fromisoformat(t)
+        return t.astimezone(dt.timezone.utc).replace(tzinfo=None) if t.tzinfo else t
+    except (ValueError, TypeError, OverflowError):
+        raise HTTPException(400, f"{what} must be a date and time such as 2023-03-07T17:00 (UTC)")
+
+
+def _with_t0(body):
+    """The body with its `t0` (when it has one) written as naive UTC, which is what the worker and the weather catalogue read."""
+    return dict(body, t0=_utc_naive(body["t0"]).isoformat()) if "t0" in body else body
+
+
 @app.get("/api/env/coverage")
 def coverage():
     cat = envm.catalog()
@@ -329,7 +387,7 @@ def env_field(t: str, lat0: float, lat1: float, lon0: float, lon1: float, n: int
     """A coarse grid of wind (10 m) and surface current for drawing barbs/arrows on the chart."""
     if not (2 <= n <= 60) or not all(map(math.isfinite, (lat0, lat1, lon0, lon1))):
         raise HTTPException(400, "n must be 2..60 and the box finite")
-    t0 = dt.datetime.fromisoformat(t)
+    t0 = _utc_naive(t, "t")
     try:
         E = envm.Env(t0, 0, (lat0, lat1), (lon0, lon1), pad_deg=0.1)
     except ValueError as e:
@@ -347,22 +405,25 @@ def env_field(t: str, lat0: float, lat1: float, lon0: float, lon1: float, n: int
 # ------------------------------------------------------------------ reachability
 
 @app.get("/api/reach")
-def reach_map(design: str, lat: float, lon: float, t: str, hours: float = 24, z: float = 0, round_trip: bool = False):
-    """Where this design can get to from (lat, lon) within `hours`, in the weather at time t."""
+def reach_map(design: str, lat: float, lon: float, t: str, hours: float = 24, z: Optional[float] = None, round_trip: bool = False):
+    """Where this design can get to from (lat, lon) within `hours`, in the weather at time t. `z` is a sub's depth or a quad's altitude; left out, a quad is taken
+    at 30 m, and one below `MIN_QUAD_ALT_M` is refused as a mission refuses it."""
     from cafe import hangar, reach as rmod
     d = _design_dir(design)
     if (_read(d / "status.json") or {}).get("state") != "done":
         raise HTTPException(400, "design isn't characterized yet")
-    if not (0 < hours <= 240) or not all(map(math.isfinite, (lat, lon, z))):
+    if not (0 < hours <= 240) or not all(map(math.isfinite, (lat, lon, z or 0.0))):
         raise HTTPException(400, "hours must be in (0, 240] and the point finite")
     veh = hangar.load_vehicle(d)
     rated = veh.limits.get("rated_depth_m")
-    if veh.kind == "uuv" and rated and abs(z) > rated:
+    if veh.kind == "uuv" and rated and abs(z or 0.0) > rated:
         raise HTTPException(400, f"{abs(z):.0f} m is below this design's rated depth ({rated:.0f} m)")
-    zu = {"uuv": -abs(z), "usv": 0.0, "uav": abs(z) or 30.0}[veh.kind]
+    if veh.kind == "uav" and z is not None:
+        _quad_alt(abs(z), "the start")
+    zu = {"uuv": -abs(z or 0.0), "usv": 0.0, "uav": 30.0 if z is None else abs(z)}[veh.kind]
     span = 3.8
     try:
-        E = envm.Env(dt.datetime.fromisoformat(t), 1, (lat - span, lat + span), (lon - span, lon + span), pad_deg=0.2)
+        E = envm.Env(_utc_naive(t, "t"), 1, (lat - span, lat + span), (lon - span, lon + span), pad_deg=0.2)
         out = rmod.reach(veh, E, lat, lon, hours, zu, round_trip=round_trip)
         nan2none = lambda g: [[None if (x is None or x != x) else x for x in row] for row in g]
         if not E.has_current and veh.kind != "uav":
@@ -398,6 +459,16 @@ def _point(v, what):
         raise HTTPException(400, f"{what} must be [lat, lon] or [lat, lon, z] with finite numbers")
 
 
+MIN_QUAD_ALT_M = 2.0     # `mission._targets` holds a follower at least this high; the simulator has no take-off or landing, and a quad at 0 m is dead in its first step
+MAX_DRONES = 12          # as a live session (`live.MAX_DRONES`)
+
+
+def _quad_alt(alt, what):
+    if alt < MIN_QUAD_ALT_M:
+        raise HTTPException(400, f"{what} is {alt:g} m up, and a quad must be at least {MIN_QUAD_ALT_M:g} m up: this simulator has no take-off or landing, "
+                                 "so a quad at the ground is lost in its first step")
+
+
 def _body_shape(body, need_t0=False):
     """The shape of a fleet body, before anything reads inside it: `drones` a non-empty list of objects, `links` absent or a list, `t0` a string (absent
     only when `need_t0` is false). A 400 for each, never the AttributeError or TypeError of reading inside the wrong type (round 23, M-8)."""
@@ -415,6 +486,14 @@ def check_fleet(body):
     """Shared by missions and emulations: every reference must resolve, and every follow chain must
     end at a drone that is actually going somewhere (no self-follow, no A->B->A loops)."""
     drones = _body_shape(body)
+    if len(drones) > MAX_DRONES:
+        raise HTTPException(400, f"a mission takes at most {MAX_DRONES} robots (it has {len(drones)})")
+    if "t0" in body:
+        _utc_naive(body["t0"])
+    if "reserve" in body and not (finite_real(body["reserve"]) and 0 <= body["reserve"] <= 0.8):
+        raise HTTPException(400, "the battery reserve must be a number from 0 to 0.8 of the battery (0 to 80 %)")
+    if "seed" in body and not (isinstance(body["seed"], int) and not isinstance(body["seed"], bool) and body["seed"] >= 0):
+        raise HTTPException(400, "seed must be a whole number, 0 or more")
     ids = [x.get("id") for x in drones]
     if any(not isinstance(i, str) or not ID_OK.match(i) for i in ids) or len(set(ids)) != len(ids):
         raise HTTPException(400, "drone names must be unique and use only letters, digits, . _ -")
@@ -426,16 +505,26 @@ def check_fleet(body):
         if st != "done":
             raise HTTPException(400, f"{x['id']}: design isn't characterized yet ({st or 'missing'})")
         _point(x.get("start"), f"{x['id']}: start")
+        if x.get("speed") is not None and not (finite_real(x["speed"]) and x["speed"] > 0):
+            raise HTTPException(400, f"{x['id']}: speed must be a number above 0 (m/s)")
+        quad = (_read(DESIGNS / x["design"] / "spec.json") or {}).get("kind") == "uav"
+        if quad:
+            _quad_alt(x["start"][2] if len(x["start"]) > 2 else 0.0, f"{x['id']}: the start")
         legs = x.get("legs")
         if not isinstance(legs, list) or not legs:
             raise HTTPException(400, f"{x['id']}: needs at least one leg")
-        for l in legs:
+        for k, l in enumerate(legs, 1):
             if not isinstance(l, dict) or l.get("type") not in ("goto", "hold", "follow"):
                 raise HTTPException(400, f"{x['id']}: each leg is goto, hold or follow")
+            if "tol_m" in l and not (finite_real(l["tol_m"]) and l["tol_m"] > 0):
+                raise HTTPException(400, f"{x['id']}: step {k} ({l['type']}): the 'within ... m' distance must be a number above 0 (it is {l['tol_m']!r}); "
+                                         "an empty box counts as 0, which no robot can keep")
             if l["type"] in ("hold", "follow") and not (finite_real(l.get("minutes")) and 0 < l["minutes"] <= 24 * 60):
                 raise HTTPException(400, f"{x['id']}: {l['type']} needs minutes between 0 and 1440")
             if l["type"] == "goto" and l.get("to") != "start":
                 _point(l.get("to"), f"{x['id']}: goto point")
+                if quad:
+                    _quad_alt(l["to"][2] if len(l["to"]) > 2 else 0.0, f"{x['id']}: step {k}, the goto point")
             if l["type"] == "follow":
                 if l.get("target") not in ids:
                     raise HTTPException(400, f"{x['id']} follows '{l.get('target')}', which isn't in this mission")
@@ -460,6 +549,9 @@ def check_fleet(body):
             raise HTTPException(400, f"link {lk['a']}-{lk['b']}: max_m > 0 and need in (0, 1]")
         if lk.get("mode", "horizontal") not in ("horizontal", "3d"):
             raise HTTPException(400, "link mode is horizontal or 3d")
+        for w in ("from_min", "until_min"):
+            if lk.get(w) is not None and not (finite_real(lk[w]) and lk[w] >= 0):
+                raise HTTPException(400, f"link {lk['a']}-{lk['b']}: {w} must be a number of minutes, 0 or more")
     mh, ns = body.get("max_hours", 6), body.get("samples", 24)
     if not (finite_real(mh) and isinstance(ns, int) and not isinstance(ns, bool)) or not (0 < mh <= 48) or not (1 <= ns <= 64):
         raise HTTPException(400, "max_hours must be in (0, 48] and samples a whole number in [1, 64]")
@@ -469,6 +561,7 @@ def check_fleet(body):
 @app.post("/api/missions")
 def create_mission(body: dict):
     drones = check_fleet(body)
+    body = _with_t0(body)
     mid = uuid.uuid4().hex[:8]
     d = MISSIONS / mid
     d.mkdir(parents=True)
@@ -569,6 +662,7 @@ def create_emulation(body: dict):
             raise HTTPException(404, "no such mission")
         body = src
     check_fleet(body)
+    body = _with_t0(body)
     busy = [d for d in EMU.glob("*") if (_read(d / "status.json") or {}).get("state") in ("running", "queued")]
     if busy:
         raise HTTPException(409, "an emulation is already running (they share UDP/TCP ports); wait for it")
@@ -606,7 +700,7 @@ def live_create(body: dict):
             raise HTTPException(400, f"{x['id']}: start must be [lat, lon, z]")
     check_fleet(dict(body, drones=[dict(x, legs=[{"type": "hold", "minutes": 1}]) for x in drones]))
     try:
-        sid, st = live.create(body, lambda did: hangar.load_vehicle(DESIGNS / did))
+        sid, st = live.create(_with_t0(body), lambda did: hangar.load_vehicle(DESIGNS / did))
     except ValueError as e:
         raise HTTPException(400, str(e))
     return dict(id=sid, state=st)
@@ -630,7 +724,7 @@ def live_step(sid: str, body: dict):
 def live_get(sid: str):
     from cafe import live
     try:
-        return live.state(live.get(sid)["world"])
+        return live.snapshot(sid)
     except KeyError:
         raise HTTPException(404, "no such live session")
 

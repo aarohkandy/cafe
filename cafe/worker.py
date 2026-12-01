@@ -23,26 +23,42 @@ def state(d):
         return None
 
 
+def _mtime(d):
+    try:
+        return d.stat().st_mtime
+    except FileNotFoundError:                                     # deleted since the glob
+        return 0.0
+
+
 def main():
     running = {k: {} for k in KINDS}
     # anything marked running when we start was orphaned by a restart: run it again
     for k in KINDS:
         for d in (WORK / k).glob("*"):
             if state(d) == "running":
-                atomic.write_json(d / "status.json", dict(state="queued", step="restarted", progress=0.0, updated=time.time()))
+                try:
+                    atomic.write_json(d / "status.json", dict(state="queued", step="restarted", progress=0.0, updated=time.time()))
+                except FileNotFoundError:
+                    continue
     while True:
         for k, (module, slots) in KINDS.items():
             for d, p in list(running[k].items()):
                 if p.poll() is not None:
                     del running[k][d]
                     if state(d) in ("running", "queued"):     # the job died without saying why
-                        atomic.write_json(d / "status.json", dict(state="failed", error=f"job process exited ({p.returncode})"))
-            queued = sorted((d for d in (WORK / k).glob("*") if state(d) == "queued" and d not in running[k]),
-                            key=lambda p: p.stat().st_mtime)
+                        try:
+                            atomic.write_json(d / "status.json", dict(state="failed", error=f"job process exited ({p.returncode})"))
+                        except FileNotFoundError:             # its folder was deleted meanwhile
+                            pass
+            queued = sorted((d for d in (WORK / k).glob("*") if state(d) == "queued" and d not in running[k]), key=_mtime)
             for d in queued[:max(0, slots - len(running[k]))]:
-                atomic.write_json(d / "status.json", dict(state="running", step="starting", progress=0.0, updated=time.time()))
-                running[k][d] = subprocess.Popen([sys.executable, "-m", module, str(d)],
-                                                 stdout=open(d / "job.out", "a"), stderr=subprocess.STDOUT)
+                # a folder deleted between the look and the write is skipped: an uncaught error here ended the worker, and no job started until it was restarted
+                try:
+                    atomic.write_json(d / "status.json", dict(state="running", step="starting", progress=0.0, updated=time.time()))
+                    running[k][d] = subprocess.Popen([sys.executable, "-m", module, str(d)],
+                                                     stdout=open(d / "job.out", "a"), stderr=subprocess.STDOUT)
+                except FileNotFoundError:
+                    continue
         time.sleep(2)
 
 
