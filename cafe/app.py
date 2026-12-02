@@ -98,7 +98,26 @@ def _design_summary(d):
                 status=st.get("state"), step=st.get("step"), progress=st.get("progress", 0),
                 mass=spec.get("mass"), power_w=spec.get("power_w"), battery_wh=spec.get("battery_wh"),
                 cruise=perf.get("cruise"), vmax=perf.get("vmax"), errors=res.get("errors") or st.get("errors"),
-                warnings=res.get("warnings", []))
+                warnings=_warnings(res))
+
+
+GRID = "CFD grid study"      # how `hangar.grid_warning`'s sentences start
+
+
+def _warnings(res):
+    """A design's stored warnings, with the grid warning as the code reads the stored CFD NOW: a study stored before its refinement ratio was has no
+    grid index since the final review (`vehicle.grid_index`), and the mission already spreads its drag as an estimate's, so the page says it and what to
+    do without waiting for the setup to be run again (which is the remedy). A stored grid sentence is replaced by today's."""
+    out = [w for w in res.get("warnings", []) if not (isinstance(w, str) and w.startswith(GRID))]
+    if isinstance(res.get("hangar"), dict):
+        from cafe import hangar
+        try:
+            now = hangar.grid_warning(res["hangar"])
+        except (KeyError, TypeError, ValueError, AttributeError):      # a stored result of another shape: its own warnings stand
+            return res.get("warnings", [])
+        if now:
+            out.append(now)
+    return out
 
 
 @app.get("/api/designs")

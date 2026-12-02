@@ -778,3 +778,19 @@ def test_l1_a_json_answer_is_gzipped_and_reads_back_the_same(run, tmp_path, monk
     assert json.loads(gzip.decompress(body))["result"]["big"][3] == 1.11
     status, h, small = asgi_get(a, "/api/designs/zzz")
     assert status == 404 and "content-encoding" not in h
+
+# ---------------------------------------------------------------------------------------------------------- the lead: a stored design's grid warning is today's
+def test_a_stored_design_shows_the_grid_warning_the_code_gives_its_stored_cfd_now():
+    """The final review's rule (DECISIONS 1132): a CFD study stored with no refinement ratio has no grid index, so the mission spreads its drag as an
+    estimate's. The page showed only the warnings stored when the setup last ran, so the six stored designs said nothing. Before: `_design_summary` returned
+    `res["warnings"]` as stored."""
+    a = app()
+    study = dict(dirs={"+x": dict(gci=0.05)})
+    old = dict(warnings=["no hull lift: skipped"], hangar=dict(cfd=study))
+    got = a._warnings(old)
+    assert got[0] == "no hull lift: skipped" and len(got) == 2 and got[1].startswith("CFD grid study not usable") and "run its setup again" in got[1]
+    assert a._warnings(dict(warnings=["no hull lift: skipped"], hangar=dict(cfd=dict(study, refinement_ratio=1.3)))) == ["no hull lift: skipped"]
+    stale = dict(warnings=["CFD grid study not converged: an old sentence", "x"], hangar=dict(cfd=dict(study, refinement_ratio=1.3)))
+    assert a._warnings(stale) == ["x"]                                   # a stored grid sentence is replaced by what the code says now (here: nothing)
+    assert a._warnings(dict(warnings=["x"])) == ["x"] and a._warnings({}) == []          # no hangar yet (a design still queued)
+    assert a._warnings(dict(warnings=["x"], hangar=dict(cfd=5))) == ["x"]                # a stored result of another shape keeps its own warnings
