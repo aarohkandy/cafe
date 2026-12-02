@@ -792,7 +792,10 @@ def test_a_stored_design_shows_the_grid_warning_the_code_gives_its_stored_cfd_no
     assert a._warnings(dict(warnings=["no hull lift: skipped"], hangar=dict(cfd=dict(study, refinement_ratio=1.3)))) == ["no hull lift: skipped"]
     stale = dict(warnings=["CFD grid study not converged: an old sentence", "x"], hangar=dict(cfd=dict(study, refinement_ratio=1.3)))
     assert a._warnings(stale) == ["x"]                                   # a stored grid sentence is replaced by what the code says now (here: nothing)
-    assert a._warnings(dict(warnings=["x"])) == ["x"] and a._warnings({}) == [] and a._warnings(dict(warnings=None)) == []      # no hangar yet (a design still queued)
-    kept = ["CFD grid study not converged: stored", "x"]                 # what cannot be worked out again is not taken away: no stored CFD, or one that cannot be read
+    # no hangar yet (a design still queued)
+    assert a._warnings(dict(warnings=["x"])) == ["x"] and a._warnings({}) == [] and a._warnings(dict(warnings=None)) == []
+    # what cannot be worked out again is not taken away: no stored CFD, or one that cannot be read
+    kept = ["CFD grid study not converged: stored", "x"]
     assert a._warnings(dict(warnings=kept)) == kept and a._warnings(dict(warnings=kept, hangar=dict(cfd=5))) == kept
-    assert a._warnings(dict(warnings=kept, hangar=dict(cfd=dict(dirs=[1, 2])))) == kept and a._warnings(dict(warnings=kept, hangar=dict(cfd=dict(dirs={"+x": 0})))) == kept
+    for dirs in ([1, 2], {"+x": 0}):
+        assert a._warnings(dict(warnings=kept, hangar=dict(cfd=dict(dirs=dirs)))) == kept
