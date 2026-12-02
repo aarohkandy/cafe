@@ -1411,11 +1411,12 @@ def _own_errors():
     """One instance of each ValueError this package raises on purpose with a message for the user, apart from ConfigError (which has its own tests)."""
     from cafe.pm.env.environment import OutsideData
     from cafe.pm.stage3.lbm import MemoryGuardError
+    from cafe.fea import NotChecked          # final review C-4: a structure check that is not made for a part, with its reason (the Hangar prints it)
     return [budget.PlanError("plan does not fit"), OutsideData("wind: outside the cached data"), MemoryGuardError("the grid does not fit the card"),
-            audit._Unreadable("x.json is not valid JSON"), whatif.Invalid("no such vehicle")]
+            audit._Unreadable("x.json is not valid JSON"), whatif.Invalid("no such vehicle"), NotChecked("a solid part is not checked against pressure")]
 
 
-@pytest.mark.parametrize("i", range(5))
+@pytest.mark.parametrize("i", range(6))
 def test_r12_l0_m7_damaged_run_files_lets_the_errors_this_program_raises_on_purpose_through_unwrapped(tmp_path, i):
     """Round 12, M-7 widened the wrapped types to ValueError; PlanError, OutsideData and MemoryGuardError are ValueErrors with their own text, and a run
     that does not fit the data does not get better with `--fresh`: they printed "damaged or incomplete (OutsideData: ...); run it again (--fresh)"."""
