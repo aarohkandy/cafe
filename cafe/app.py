@@ -107,17 +107,18 @@ GRID = "CFD grid study"      # how `hangar.grid_warning`'s sentences start
 def _warnings(res):
     """A design's stored warnings, with the grid warning as the code reads the stored CFD NOW: a study stored before its refinement ratio was has no
     grid index since the final review (`vehicle.grid_index`), and the mission already spreads its drag as an estimate's, so the page says it and what to
-    do without waiting for the setup to be run again (which is the remedy). A stored grid sentence is replaced by today's."""
-    out = [w for w in res.get("warnings", []) if not (isinstance(w, str) and w.startswith(GRID))]
-    if isinstance(res.get("hangar"), dict):
-        from cafe import hangar
-        try:
-            now = hangar.grid_warning(res["hangar"])
-        except (KeyError, TypeError, ValueError, AttributeError):      # a stored result of another shape: its own warnings stand
-            return res.get("warnings", [])
-        if now:
-            out.append(now)
-    return out
+    do without waiting for the setup to be run again (which is the remedy). A stored grid sentence is replaced by today's only when today's could be
+    worked out: with no stored CFD, or one that cannot be read (any error: one damaged record must not take the list of designs down), the stored
+    warnings stand as they are."""
+    stored = list(res.get("warnings") or [])
+    if not isinstance(res.get("hangar"), dict):
+        return stored
+    from cafe import hangar
+    try:
+        now = hangar.grid_warning(res["hangar"])
+    except Exception:
+        return stored
+    return [w for w in stored if not (isinstance(w, str) and w.startswith(GRID))] + ([now] if now else [])
 
 
 @app.get("/api/designs")
@@ -128,7 +129,7 @@ def list_designs():
             continue
         try:   # one damaged record must not take the whole hangar down
             out.append(json.loads(json.dumps(_design_summary(d), allow_nan=False)))
-        except (ValueError, TypeError):
+        except Exception:      # any error of one record (a result.json that is a list is an AttributeError, not a ValueError)
             out.append(dict(id=d.name, name=d.name, status="failed", errors=["this design's files are damaged"]))
     return out
 
