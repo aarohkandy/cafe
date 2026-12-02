@@ -162,9 +162,20 @@ def _float_depth(v):
     for _ in range(50):
         z = (lo + hi) / 2
         st = dyn.State(1, len(v.actuators), p=[0, 0, z])
+        d._wave = None             # panel_forces caches which panels can be wet for WAVE_EVERY s: every pose here is at t = 0, so it must not keep it
         F, _, _ = d.panel_forces(st, np.eye(3)[None], calm, 0.0)
         lo, hi = (z, hi) if -F[0, 2] < v.mass * G else (lo, z)
     return (lo + hi) / 2
+
+
+def _launch_on_sea(st, waves):
+    """A boat at its calm-water depth is moved onto the instantaneous surface above it at t = st.t and given the water's
+    velocity there, so that it starts in equilibrium with the sea it is in rather than up to Hs / 2 under or over it, at rest
+    in moving water (which threw a tender hull past the capsize angle in its first second)."""
+    x, y = st.p[:, None, 0], st.p[:, None, 1]
+    st.p[:, 2] -= waves.eta(x, y, st.t)[:, 0]
+    orb, _ = waves.orbital(x, y, -st.p[:, None, 2], st.t)          # evaluated as World.tick evaluates the flow
+    st.v[:] = dyn.bmtv(dyn.quat_to_R(st.q), orb[:, 0] * [1, 1, -1])  # (N, E, Up) -> NED -> body
 
 
 class World:
@@ -216,6 +227,8 @@ class World:
                        np.arctan2(e["wind10_ne"][:, 1] + bw[:, 1], e["wind10_ne"][:, 0] + bw[:, 0]))
             d.waves = envm.Waves.stack([envm.Waves(hs[b], tp[b], heading[b], n=24, seed=int(rng.integers(1 << 30))) for b in range(B)])
             d.hs = hs
+            if d.veh.kind == "usv":
+                _launch_on_sea(d.st, d.waves)
             if d.glider:     # ballasted neutral for the water at its launch point (any offset from neutral is kept)
                 d.dyn.trim_kg = (float(np.atleast_1d(e["rho_water"])[0]) - RHO["water"]) * d.veh.volume
             if np.any(e["land"]):
