@@ -2,7 +2,7 @@
 
 ## Unreleased (premission-step4)
 
-- Final adversarial review, 2026-12-01 (eight readers over the whole repository, 67 findings; `review/final_2026-12-01/`; DECISIONS 1117 to 1147; live at :8740 since 2026-12-02):
+- Final adversarial review, 2026-12-01 (eight readers over the whole repository, 67 findings; `review/final_2026-12-01/`; DECISIONS 1117 to 1148; live at :8740 since 2026-12-02; the stored robots' setup being run again from the same day):
   - Mission telemetry and timeline: throttle and saturation over propellers only (a glider is no longer "at full power"), thrust split into propellers and surfaces (new `f.surf`, CSV `surfaces_*`), horizontal ground speed, a dead boat or sub shown drifting, "Stopped" only for a failure that ends the run, the deepest point of a sub that starts deep, `kind` and `battery_wh` stored in the result, a hold after a follow holds where the follow ended, a hold too short to judge is not judged, gusts timed by the quad's airspeed (mission and firmware bridge), the seafloor at HYCOM's last wet level.
   - Web server: a model upload is read from its bytes, capped at 200 MB and parsed two at a time with a time limit on CAD meshing; the mission check refuses the fields that made a NO-GO or a 500 (a tolerance of 0, a reserve over 80 %, a quad below 2 m, a time with a zone, a bad seed or offset, more than 12 robots); re-run and delete refuse a queued job; the live-session cap holds; sample designs are rebuilt; answers are gzipped.
   - Website: a leg reached by some runs says its share, the status line counts the nominal run apart, a firmware flight is "One flight", Enter no longer cancels the "Add a robot" dialog, an empty track or a vector of nulls no longer breaks the result view, charts and route boxes are labelled.
