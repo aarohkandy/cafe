@@ -1484,7 +1484,10 @@ def test_r14_p_r13m1_a_cut_write_of_a_ledger_a_rerecord_a_receipt_and_a_tao_mani
 # The `.write_text(` calls of cafe/*.py (the live app and its jobs: no pyyaml in their image, so no `cafe.pm.config`) that are not `cafe.atomic`, with why
 # each is not a file read back. A new one fails this test: use `atomic.write_json` / `atomic.write_text`, or add the file here with its reason (DECISIONS 817).
 APP_WRITES = {
-    "app.py": (1, "the uploaded mesh, loaded by the request that wrote it; a cut upload is a failed request"),
+    # app.py's uploaded mesh is copied in pieces through a file handle (`_save_upload`, final review D-3), which this scan does not count: it is loaded by the
+    # request that wrote it, and a cut upload is a failed request
+    "app.py:os.replace": (1, "a sample design's whole folder, built under `.building/` and renamed into `designs/` at start (final review D-10): a folder, "
+                             "not a file `cafe.atomic` writes; the files in it go through `atomic.write_json`"),
     "_redteam.py": (2, "a developer script that fills a scratch job directory it deletes"),
     "_site_data.py": (1, "the site's static data files, rebuilt whole by the script that writes them"),
     "cfd.py": (1, "an OpenFOAM dictionary in the case directory of one run"),
