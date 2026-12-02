@@ -76,3 +76,16 @@ def test_l3_the_emulator_starts_a_boat_the_same_way():
         assert_launched_on_sea(sim.st, sim.waves, v)
     finally:
         sim.sock.close()
+
+
+def test_l4_a_boat_set_at_its_calm_water_depth_floats_at_its_weight():
+    """`_float_depth` bisected with the panel-force cache of its first pose, so the panels dry there stayed dry: the Skiff's CoG came out 0.18 m
+    deep, where calm water lifts 2.15 times its weight (deck awash). Its geometry puts it at draft - KG."""
+    v = veh("wigley")
+    z = mission._float_depth(v)
+    st = dyn.State(1, len(v.actuators), p=[0, 0, z])
+    up = -dyn.Dynamics(v, 1).panel_forces(st, np.eye(3)[None], envm.Waves(0.0, 1.0, 0.0), 0.0)[0][0, 2]
+    assert abs(up / (v.mass * mission.G) - 1) < 1e-3, up / (v.mass * mission.G)
+    s = geom.SAMPLES["wigley"]
+    hs = geom.hydrostatics(s["make"](), s["spec"]["mass"])
+    assert abs(z - (hs["draft"] + s["spec"]["cog"][2])) < 0.01, (z, hs["draft"])

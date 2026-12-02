@@ -162,6 +162,7 @@ def _float_depth(v):
     for _ in range(50):
         z = (lo + hi) / 2
         st = dyn.State(1, len(v.actuators), p=[0, 0, z])
+        d._wave = None             # panel_forces caches which panels can be wet for WAVE_EVERY s: every pose here is at t = 0, so it must not keep it
         F, _, _ = d.panel_forces(st, np.eye(3)[None], calm, 0.0)
         lo, hi = (z, hi) if -F[0, 2] < v.mass * G else (lo, z)
     return (lo + hi) / 2
