@@ -80,7 +80,7 @@ def test_l3_the_emulator_starts_a_boat_the_same_way():
 
 def test_l4_a_boat_set_at_its_calm_water_depth_floats_at_its_weight():
     """`_float_depth` bisected with the panel-force cache of its first pose, so the panels dry there stayed dry: the Skiff's CoG came out 0.18 m
-    deep, where calm water lifts 2.15 times its weight (deck awash). Its geometry puts it at draft - KG."""
+    deep, where calm water lifts 2.15 times its weight (0.03 m of freeboard). Its geometry puts it at draft - KG."""
     v = veh("wigley")
     z = mission._float_depth(v)
     st = dyn.State(1, len(v.actuators), p=[0, 0, z])
