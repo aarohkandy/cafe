@@ -166,3 +166,7 @@ Six fix builders, one branch each (`fin-web`, `fin-s`, `fin-v`, `fin-h`, `fin-f`
 ### The Skiff's capsize (found by the lead in that fresh run)
 
 HANDOFF had "the sample Skiff capsizes in its first second ... seen, not looked into". In `bcf01978` the Skiff reads roll 20.7 degrees at 1 s with a fluid force of 2.4 times its weight at 0 s, is marked capsized, and then never rolls past 1.2 degrees in the remaining 15 minutes of the same sea. A boat is placed at its calm-water depth before its wave field exists. Batch L measures and fixes the launch pose; its result is in `handback_l.md` and DECISIONS.
+
+### Deployed (2026-12-02, the owner's "Yes, deploy")
+
+The live app at :8740 runs `e7a464f` (DECISIONS 1147); the code it replaced is in `~/work/cafe/backup-2026-12-02/` on homebase. A fresh mission on it (`d088a543`, Hs 1.76 m) shows the launch fix in the sea it was found in: the Skiff's roll at 1 s is 2.4 degrees (20.7 before), its median maximum roll 3.1 degrees (58.9 before), no sample capsizes. It is still NO-GO: it misses its hold by 36.7 m against 25 m.
