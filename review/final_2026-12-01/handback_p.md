@@ -274,3 +274,56 @@ the body frame; a Slocum pitch above 60 degrees is refused at load."
   first changed commit, for the descent-height reason above); it was not repeated three times as a test, but the receipt itself ran 3 times a side.
 - I used up to 8 CPUs of orca at once (a 6-CPU demo beside a 2-CPU job, and two 2-CPU jobs together for about 10 minutes), more than the 2 of the brief;
   orca's load stayed under 8 of 64.
+
+---
+
+## Follow-up (after the merge into `mission-story`): L10 and L19 made true
+
+Branch `fin-p` with `mission-story` merged in (476acf0 was the tip it merged), commits 53e7780 and the one after it (a re-wrapped docstring line).
+
+**L10 is narrowed, not retired.** The drift it stated was ours; what remains is that the return and landing are measured only in still air and in too
+few trials. Final wording (`cafe/pm/credibility.py` `LIMITATIONS`, character for character in `docs/CREDIBILITY.md`):
+
+> the SITL return and landing are measured in six still-air trials only: not in wind, and too few to be a statistic
+
+`docs/CREDIBILITY.md` L10 "what holds" column: "Narrowed on 2026-12-01 (final review G-1). The drift this row stated (touchdown 4 to 160 m from the ship
+in 4 trials) was the bridge's: it sent the firmware the world-frame specific force as the body-frame accelerometer, so the EKF flagged 'GPS Glitch or
+Compass error' and the return drifted (3.6 to 275 m in 6 trials on that code). With the accelerometer rotated into the body, six no-wind trials of the
+receipt's sortie touched down 0.07 to 0.08 m from the ship, and the 3 whose firmware messages were recorded had no glitch message. Not measured: the
+return in wind, and whether `WP_YAW_BEHAVIOR=0` (a fixed heading) is still needed: its stated reason was measured with the old bridge, and the setting
+stays." The retire row (Verification) now asks for "L10 (the SITL return measured in wind and over enough trials to be a statistic)". L10 keeps its id
+and factors, so it still caps verification and robustness at 2 (`test_robustness_levels` pins `capped_by[0] == "L10"` and passes).
+
+Also changed: `docs/PHYSICS.md` section 11 (the paragraph "The SITL return and landing, as measured", with the cause, the six trials, the track's
+final sample and what is not measured); the `uas.sitl_params` docstring (the setting stays, its reason was recorded with the old bridge, not measured
+since); the receipt's tilt context source ("0.21 to 0.27 deg in 6 no-wind trials since the accelerometer is sent in the body frame (2.6 to 7.3 deg
+before; final review G-1)") and the touchdown row's claim ("SITL touchdown, horizontal distance from the ship [m] (0.07 to 0.08 m in 6 no-wind trials;
+not measured in wind)"). The touchdown claim text is the row's name in the receipts store, so the stored row under the old name goes stale and the next
+receipts run writes the new one.
+
+**L19 and QUESTIONS 7a.** After the existing figures (kept: `tests/test_config_docs.py::test_r14_m43_...` pins 0.1545 and -0.032 to +1.142 from the
+committed round-14 log), both now say: "Measured again on 2026-12-01 with the mooring humidity in its unit (final review H-1: every fit above gave COARE a
+pressure in Pa, which made the air about 75 times too dry), the same 14 moorings give 0.562 m/s (bound 0.948 m/s, mean -0.430 m/s; direction 5.24
+deg, bound 12.15; the mean speed errors of the 7 moorings that report an air state move by -0.04 to -0.08 m/s); the 13-mooring and leave-one-out
+figures were not measured again." In QUESTIONS the sentence closes item 7a (placed after the item's last sentence so the claims lint's keys of the
+existing "upper bound" phrases, 30 characters before and 60 after, do not change). `pipeline.fit_wind_error`'s docstring gains the same two numbers.
+
+**Sweep** (`grep -rn "GPS Glitch\|EKF\|160 m\|unreliable" cafe docs *.md tests`): every other hit is a different subject and stays: `cafe/emulator.py:220`
+and `uas.py:932` ("GPS lock + EKF settle", the boot wait), `uas.py:53` (`SITL_HOME`: the firmware's compass and EKF at the equator) and its PHYSICS
+sentence at 764, `uas.py:814` (`boot_s`), `docs/BRIEF.md:111` (ArduSub as an EKF consumer). Left as history: DECISIONS and CHANGELOG rows,
+`docs/RUNBOOK.md:86` and `credibility.py:272` (they quote the 6 Nov fit as what happened then).
+
+**Pins moved**
+- `tests/test_credibility.py` `LIMITS` (read by `test_limitations_are_listed_verbatim_and_point_at_real_files`): L10's text "the SITL return/landing is
+  unreliable" -> the new text. Reason: L10 narrowed by the G-1 measurement.
+- No other pin moved.
+
+**Test run** (job `finp_t3` on 53e7780, orca, 2 CPUs; the 38 files that read a touched file, `probes/p_tests_followup.txt`, with ruff and mypy):
+`pytest rc=1`: 3,421 passed, 1 failed, and the failure is not this batch's:
+`tests/test_config.py::test_r15_every_json_the_app_reads_back_is_written_through_cafe_atomic_or_named_here` finds `app.py:os.replace` (the `_sample`
+rename of batch V's D-10, `cafe/app.py:80`, merged in `mission-story`) where `APP_WRITES` expects `app.py: 1`. No file of this batch touches `cafe/app.py`
+or `tests/test_config.py`; it needs batch V's owner (name the `os.replace` in `APP_WRITES`, or build the sample with `cafe.atomic`).
+`mypy cafe/pm`: no issues. `ruff`: one E501 (my `fit_wind_error` docstring line, 188 characters), re-wrapped in the next commit; `ruff check cafe/pm
+tests` then passes (run on its own). `tests/test_credibility.py` (the moved L10 pin and `test_robustness_levels`), `tests/test_config_docs.py` (the
+LIMITATIONS text verbatim in CREDIBILITY, the round-14 wind figures), `tests/test_round23_claims.py` (the claims lint over CREDIBILITY, PHYSICS,
+QUESTIONS and the physics and product strings) and `tests/test_uas.py` with the real SITL all pass.

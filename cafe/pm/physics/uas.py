@@ -709,8 +709,10 @@ def sitl_params(P: dict[str, Any], rate_scale: float = 1.0, **extra: Any) -> dic
     ArduCopter's default rate gains assume a ~1 kg frame; for a 0.77 kg racing frame (J = 0.0025) they put the rate loop
     far above the 33 ms motor pole and it goes unstable, so P is set from the airframe's control authority: ArduPilot's mixer
     moves each motor's thrust by 0.707 x (roll or pitch output) or 1 x (yaw output) of the maximum thrust, times the motor arm.
-    MOT_THST_HOVER is a thrust fraction (not a throttle). WP_YAW_BEHAVIOR=0 keeps the nose where it is: with the firmware turning
-    toward each leg its EKF flags 'GPS Glitch or Compass error' and the return diverged in 3 of 4 trials, with a fixed heading it did not."""
+    MOT_THST_HOVER is a thrust fraction (not a throttle). WP_YAW_BEHAVIOR=0 keeps the nose where it is. Its reason was recorded
+    with a bridge that sent the world-frame accelerometer (until 2026-12-01, final review G-1): with the firmware turning toward each leg its EKF flagged
+    'GPS Glitch or Compass error' and the return diverged in 3 of 4 trials, with a fixed heading it did not. Whether the setting is still needed with the
+    body-frame accelerometer is not measured; it stays."""
     ro, co, li, af = P["rotor"], P["controller"], P["limits"], P["airframe"]
     f_h = af["mass_kg"] * G0 / 4 / ro["thrust_max_n_each"]                 # hover thrust as a fraction of max: ArduPilot's MOT_THST_HOVER units
     dtdu = ro["thrust_max_n_each"]                                         # N of thrust per unit of mixer output
@@ -1146,7 +1148,7 @@ def _sitl_receipts(P: dict[str, Any], fault: Optional[str], R: Any) -> None:  # 
     a = att[att[:, 0] > 50.0]
     dtilt = np.degrees(np.abs(np.hypot(a[:, 1], a[:, 2]) - np.hypot(a[:, 4], a[:, 5]))) if len(a) else np.array([np.inf])
     R.context(grp, "ArduPilot's tilt estimate vs the attitude we sent, mean absolute difference [deg]", float(dtilt.mean()), 0.0, "deg",
-              "its EKF flags a GPS/compass glitch at the first acceleration; see the module notes")
-    R.context(grp, "SITL touchdown, horizontal distance from the ship [m] (the firmware's EKF drifts on the return, 4 m to 160 m in 4 trials)",
+              "0.21 to 0.27 deg in 6 no-wind trials since the accelerometer is sent in the body frame (2.6 to 7.3 deg before; final review G-1)")
+    R.context(grp, "SITL touchdown, horizontal distance from the ship [m] (0.07 to 0.08 m in 6 no-wind trials; not measured in wind)",
               float(np.hypot(pos[-1, 0], pos[-1, 1])), 0.0, "m", "GUIDED descent onto the ship; see the module notes")
     R.bracket(grp, "SITL completes the descent (touchdown height above the deck)", float(pos[-1, 2]), -0.5, 0.5, "m", "GUIDED descent")

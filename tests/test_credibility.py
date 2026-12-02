@@ -454,7 +454,8 @@ def test_dtmb_not_importable_is_listed_as_not_run(data, monkeypatch):
 LIMITS = ["acoustic 4 km MF range is true by construction", "the USV 12 m/s point is a fit", "the Sun et al. magnitude is 8–26 % vs the published 30–35 %",
           "the Cd receipt is a closure", "several citations were recalled, not re-read", "the glider T(z) profile is assumed",
           "turbulence σ_v/σ_u and σ_w/σ_u are low", "LBM sphere drag is not met on CPU", "the wall model is not validated",
-          "the SITL return/landing is unreliable", "the UAS propulsion curve is parametric",
+          "the SITL return and landing are measured in six still-air trials only: not in wind, and too few to be a statistic",  # G-1
+          "the UAS propulsion curve is parametric",
           "GCI values stored before the r = (N_f/N_c)^(1/3) fix were understated"]
 # round 2 (docs/CREDIBILITY.md has the same sentences; L13 is the run-time sub-grid limitation and sits between L12 and L14)
 LIMITS2 = ["the wind prior's persistent and short-lived parts are split from the TAO moorings over this window: an estimate of the order, not a measurement",
