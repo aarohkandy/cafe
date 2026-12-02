@@ -15,7 +15,7 @@ import numpy as np
 
 from cafe import atomic, dyn, env as envm, ctrl
 from cafe.pm.jsonio import load_json
-from cafe.mission import Frame, z_to_down, _float_depth
+from cafe.mission import Frame, z_to_down, _float_depth, _launch_on_sea
 from cafe.vehicle import G, prop_perf
 
 SITL_DIR = pathlib.Path(os.environ.get("CAFE_WORK", "/work")) / "sitl"
@@ -111,6 +111,8 @@ class Sim:
         hs, tp = (float(x[0]) for x in envm.sea_state(e0))
         heading = np.arctan2(e0["wind10_ne"][0, 1], e0["wind10_ne"][0, 0])
         self.waves = envm.Waves.stack([envm.Waves(float(hs), float(tp), float(heading), n=24, seed=i)])
+        if self.kind == "usv":                              # on the surface and moving with the water, as mission.World starts a boat
+            _launch_on_sea(self.st, self.waves)
         self.gust = envm.Gusts(100 + i, 1)
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind(("0.0.0.0", 9002 + 10 * i))

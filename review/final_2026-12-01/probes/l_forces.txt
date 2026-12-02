@@ -1,0 +1,35 @@
+proot_run: pinned to cores 36,37 (PM_CPUS=2), pools of 2 threads
+=== skiff: weight 436 N, calm CoG z 0.183 m, hull z span -0.212..0.094 m (body, down), x span -1.25..1.25 m, A33 17.6 kg
+start_unchanged {"b": 0, "hs": 0.75, "tp": 4.33, "cog_z": 0.183, "eta_over_hull_min_max": [0.089, 0.164], "up_calm_over_W": 2.153, "up_waves_over_W": 2.395, "up_added_mass_over_W": -0.013}
+start_unchanged {"b": 1, "hs": 0.88, "tp": 4.67, "cog_z": 0.183, "eta_over_hull_min_max": [-0.038, -0.013], "up_calm_over_W": 2.153, "up_waves_over_W": 1.94, "up_added_mass_over_W": -0.007}
+start_unchanged {"b": 2, "hs": 1.19, "tp": 5.44, "cog_z": 0.183, "eta_over_hull_min_max": [-0.256, -0.032], "up_calm_over_W": 2.153, "up_waves_over_W": 1.05, "up_added_mass_over_W": 0.008}
+start_unchanged {"b": 3, "hs": 0.71, "tp": 4.2, "cog_z": 0.183, "eta_over_hull_min_max": [0.075, 0.173], "up_calm_over_W": 2.153, "up_waves_over_W": 2.272, "up_added_mass_over_W": -0.031}
+start_unchanged {"b": 4, "hs": 0.61, "tp": 3.91, "cog_z": 0.183, "eta_over_hull_min_max": [-0.286, -0.12], "up_calm_over_W": 2.153, "up_waves_over_W": 0.251, "up_added_mass_over_W": 0.046}
+start_unchanged {"b": 5, "hs": 1.02, "tp": 5.04, "cog_z": 0.183, "eta_over_hull_min_max": [-0.019, 0.013], "up_calm_over_W": 2.153, "up_waves_over_W": 2.06, "up_added_mass_over_W": -0.004}
+start_unchanged {"b": 6, "hs": 0.32, "tp": 2.84, "cog_z": 0.183, "eta_over_hull_min_max": [-0.155, -0.107], "up_calm_over_W": 2.153, "up_waves_over_W": 0.922, "up_added_mass_over_W": 0.02}
+start_unchanged {"b": 7, "hs": 1.06, "tp": 5.14, "cog_z": 0.183, "eta_over_hull_min_max": [-0.155, -0.051], "up_calm_over_W": 2.153, "up_waves_over_W": 1.358, "up_added_mass_over_W": -0.021}
+start_launched {"b": 0, "hs": 0.75, "tp": 4.33, "cog_z": 0.037, "eta_over_hull_min_max": [0.089, 0.164], "up_calm_over_W": 0.732, "up_waves_over_W": 2.061, "up_added_mass_over_W": -0.018}
+start_launched {"b": 1, "hs": 0.88, "tp": 4.67, "cog_z": 0.196, "eta_over_hull_min_max": [-0.038, -0.013], "up_calm_over_W": 2.286, "up_waves_over_W": 2.072, "up_added_mass_over_W": -0.006}
+start_launched {"b": 2, "hs": 1.19, "tp": 5.44, "cog_z": 0.296, "eta_over_hull_min_max": [-0.256, -0.032], "up_calm_over_W": 2.441, "up_waves_over_W": 2.113, "up_added_mass_over_W": 0.008}
+start_launched {"b": 3, "hs": 0.71, "tp": 4.2, "cog_z": 0.044, "eta_over_hull_min_max": [0.075, 0.173], "up_calm_over_W": 0.802, "up_waves_over_W": 2.047, "up_added_mass_over_W": -0.036}
+start_launched {"b": 4, "hs": 0.61, "tp": 3.91, "cog_z": 0.42, "eta_over_hull_min_max": [-0.286, -0.12], "up_calm_over_W": 2.441, "up_waves_over_W": 2.591, "up_added_mass_over_W": 0.04}
+start_launched {"b": 5, "hs": 1.02, "tp": 5.04, "cog_z": 0.193, "eta_over_hull_min_max": [-0.019, 0.013], "up_calm_over_W": 2.254, "up_waves_over_W": 2.16, "up_added_mass_over_W": -0.004}
+start_launched {"b": 6, "hs": 0.32, "tp": 2.84, "cog_z": 0.322, "eta_over_hull_min_max": [-0.155, -0.107], "up_calm_over_W": 2.441, "up_waves_over_W": 2.357, "up_added_mass_over_W": 0.021}
+start_launched {"b": 7, "hs": 1.06, "tp": 5.14, "cog_z": 0.242, "eta_over_hull_min_max": [-0.155, -0.051], "up_calm_over_W": 2.441, "up_waves_over_W": 1.912, "up_added_mass_over_W": -0.02}
+=== tern: weight 1472 N, calm CoG z 0.019 m, hull z span -0.298..0.145 m (body, down), x span -1.06..1.44 m, A33 263.5 kg
+start_unchanged {"b": 0, "hs": 0.75, "tp": 4.33, "cog_z": 0.019, "eta_over_hull_min_max": [0.061, 0.174], "up_calm_over_W": 1.189, "up_waves_over_W": 2.564, "up_added_mass_over_W": -0.081}
+start_unchanged {"b": 1, "hs": 0.88, "tp": 4.67, "cog_z": 0.019, "eta_over_hull_min_max": [-0.042, -0.011], "up_calm_over_W": 1.189, "up_waves_over_W": 0.967, "up_added_mass_over_W": -0.046}
+start_unchanged {"b": 2, "hs": 1.19, "tp": 5.44, "cog_z": 0.019, "eta_over_hull_min_max": [-0.282, -0.013], "up_calm_over_W": 1.189, "up_waves_over_W": 0.298, "up_added_mass_over_W": 0.041}
+start_unchanged {"b": 3, "hs": 0.71, "tp": 4.2, "cog_z": 0.019, "eta_over_hull_min_max": [0.074, 0.18], "up_calm_over_W": 1.189, "up_waves_over_W": 2.457, "up_added_mass_over_W": -0.164}
+start_unchanged {"b": 4, "hs": 0.61, "tp": 3.91, "cog_z": 0.019, "eta_over_hull_min_max": [-0.291, -0.134], "up_calm_over_W": 1.189, "up_waves_over_W": 0.003, "up_added_mass_over_W": 0.219}
+start_unchanged {"b": 5, "hs": 1.02, "tp": 5.04, "cog_z": 0.019, "eta_over_hull_min_max": [-0.037, 0.021], "up_calm_over_W": 1.189, "up_waves_over_W": 1.112, "up_added_mass_over_W": -0.023}
+start_unchanged {"b": 6, "hs": 0.32, "tp": 2.84, "cog_z": 0.019, "eta_over_hull_min_max": [-0.167, -0.096], "up_calm_over_W": 1.189, "up_waves_over_W": 0.072, "up_added_mass_over_W": 0.065}
+start_unchanged {"b": 7, "hs": 1.06, "tp": 5.14, "cog_z": 0.019, "eta_over_hull_min_max": [-0.136, -0.047], "up_calm_over_W": 1.189, "up_waves_over_W": 0.421, "up_added_mass_over_W": -0.111}
+start_launched {"b": 0, "hs": 0.75, "tp": 4.33, "cog_z": -0.127, "eta_over_hull_min_max": [0.061, 0.174], "up_calm_over_W": 0.023, "up_waves_over_W": 1.093, "up_added_mass_over_W": -0.085}
+start_launched {"b": 1, "hs": 0.88, "tp": 4.67, "cog_z": 0.033, "eta_over_hull_min_max": [-0.042, -0.011], "up_calm_over_W": 1.328, "up_waves_over_W": 1.103, "up_added_mass_over_W": -0.045}
+start_launched {"b": 2, "hs": 1.19, "tp": 5.44, "cog_z": 0.133, "eta_over_hull_min_max": [-0.282, -0.013], "up_calm_over_W": 2.354, "up_waves_over_W": 1.213, "up_added_mass_over_W": 0.038}
+start_launched {"b": 3, "hs": 0.71, "tp": 4.2, "cog_z": -0.119, "eta_over_hull_min_max": [0.074, 0.18], "up_calm_over_W": 0.044, "up_waves_over_W": 1.131, "up_added_mass_over_W": -0.168}
+start_launched {"b": 4, "hs": 0.61, "tp": 3.91, "cog_z": 0.256, "eta_over_hull_min_max": [-0.291, -0.134], "up_calm_over_W": 3.618, "up_waves_over_W": 1.672, "up_added_mass_over_W": 0.195}
+start_launched {"b": 5, "hs": 1.02, "tp": 5.04, "cog_z": 0.03, "eta_over_hull_min_max": [-0.037, 0.021], "up_calm_over_W": 1.295, "up_waves_over_W": 1.215, "up_added_mass_over_W": -0.022}
+start_launched {"b": 6, "hs": 0.32, "tp": 2.84, "cog_z": 0.159, "eta_over_hull_min_max": [-0.167, -0.096], "up_calm_over_W": 2.617, "up_waves_over_W": 1.357, "up_added_mass_over_W": 0.085}
+start_launched {"b": 7, "hs": 1.06, "tp": 5.14, "cog_z": 0.078, "eta_over_hull_min_max": [-0.136, -0.047], "up_calm_over_W": 1.794, "up_waves_over_W": 0.964, "up_added_mass_over_W": -0.105}

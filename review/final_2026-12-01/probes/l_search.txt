@@ -1,0 +1,10 @@
+proot_run: pinned to cores 19,35 (PM_CPUS=2), pools of 2 threads
+calm CoG z: cached 0.1824 fresh 0.0647
+hs 0.75 seed 0: unchanged: capsized 0/8, max roll 21; launch: capsized 0/8, max roll 20; depth: capsized 0/8, max roll 16; depth+launch: capsized 0/8, max roll 11
+hs 0.75 seed 1: unchanged: capsized 0/8, max roll 24; launch: capsized 0/8, max roll 25; depth: capsized 0/8, max roll 17; depth+launch: capsized 0/8, max roll 17
+hs 0.75 seed 2: unchanged: capsized 0/8, max roll 28; launch: capsized 0/8, max roll 22; depth: capsized 0/8, max roll 29; depth+launch: capsized 0/8, max roll 17
+hs 0.75 seed 3: unchanged: capsized 0/8, max roll 24; launch: capsized 0/8, max roll 23; depth: capsized 0/8, max roll 17; depth+launch: capsized 0/8, max roll 14
+hs 1.76 seed 0: unchanged: capsized 0/8, max roll 19; launch: capsized 0/8, max roll 20; depth: capsized 0/8, max roll 18; depth+launch: capsized 0/8, max roll 16
+hs 1.76 seed 1: unchanged: capsized 0/8, max roll 17; launch: capsized 0/8, max roll 18; depth: capsized 0/8, max roll 16; depth+launch: capsized 0/8, max roll 13
+hs 1.76 seed 2: unchanged: capsized 0/8, max roll 27; launch: capsized 0/8, max roll 22; depth: capsized 0/8, max roll 29; depth+launch: capsized 0/8, max roll 19
+hs 1.76 seed 3: unchanged: capsized 1/8, max roll 74; launch: capsized 0/8, max roll 17; depth: capsized 0/8, max roll 61; depth+launch: capsized 0/8, max roll 19
