@@ -125,3 +125,44 @@ F recomputed every number the work-order code sets (the USV refit 0.96846, its s
 - **B-4, the fix is refused.** The reviewer reads the `* 0.5` on the estimate's skin-friction term as a mistake. On the reviewer's own spheroid (L 1.6 m, D 0.19 m, 1.5 m/s) the estimate as coded gives Cd 0.111 on the frontal area; Hoerner's streamlined-body formula on the wetted area gives about 0.115; without the 0.5 it gives 0.165. The Newtonian pressure term overstates a streamlined body's pressure drag and the half friction offsets it. Batch H reproduces the three numbers and pins the estimate to Hoerner's within its own 30 % spread.
 - **D-1, rated major, not critical** (above).
 - **D-2, not a code finding** (above).
+
+## Outcome (written by the lead after the merges)
+
+Six fix builders, one branch each (`fin-web`, `fin-s`, `fin-v`, `fin-h`, `fin-f`, `fin-p`), each merged into `mission-story` after the lead read its whole diff; a seventh (`fin-l`) for the launch pose found last. The hand-backs (`handback_*.md`) hold, per finding, the test and the message it failed with on `8d137f7`, and every number that moved. DECISIONS 1117 to 1146 are the record.
+
+| Finding | Outcome |
+|---|---|
+| A-1 to A-7, A-9 to A-13, B-1, B-3, B-6, B-7, B-8 | fixed (batch S; DECISIONS 1118 to 1126) |
+| A-8 | fixed in README (the lead) |
+| E-1 to E-11, L-2 to L-4 | fixed (batch web; 1127). Not done: planning by keyboard alone, the status line repeated to a screen reader, the track swatch's colour |
+| D-1, D-3 to D-10, B-2, L-1 | fixed (batch V; 1128 to 1130). Not done: a delete in the middle of the hangar's own writes; a `USER` line in the Dockerfile (the compose file already runs as 1000:1000); a live step target below 2 m |
+| D-2 | not a code change: the owner's decision (1143) |
+| C-1, C-2, C-3, C-7, C-8, B-5 | fixed (batch H; 1132 to 1136) |
+| B-4 | the reviewer's fix refused, the number pinned, its range of validity measured and recorded (1136) |
+| C-4, C-6 | fixed (batch F; 1131) |
+| C-5 | not fixed: recorded with measured values (1137) |
+| H-1, H-2, H-4, G-1 to G-4, F-1, F-2, F-3, F-5 | fixed (batch P; 1138 to 1141) |
+| F-4 | row 1097 amended (1141) |
+| H-3 | not fixed: recorded (1142) |
+
+### What the measuring found that no reviewer had
+
+- **Every stored design's grid index was made at the nominal ratio 2** (batch H, while fixing C-1): all six designs' drag spreads were 1.6 to 2.8 times too narrow. Ruled: a result with no stored ratio has no index (1132). The page computes that warning from the stored CFD now, so a stored design says it without its setup being run again (the lead).
+- **Limitation L10's "firmware drift" was the bridge's frame error** (batch P, measuring G-1): touchdown 3.6 to 275 m from the ship before, 0.07 to 0.08 m after, six still-air trials a side. L10 is narrowed to what was measured (1140).
+- **D-1 does not reproduce as reported on the deployed trimesh** (batch V): 5.1.1 already refuses a buffer outside the upload's folder; a file beside the upload was still read. Loading from bytes closes both (1128).
+- **B-1 fails every run only for a slow robot** (batch S): a quad flies back inside the settling time; a boat's hold error went from 345 m to 8.7 m (1124).
+- **One of the two SITL reply tests was pinning the bug** (batch P): it faced north, where the world and body frames differ.
+- **The half friction of the drag estimate is right only near L/D 8** (batch H, pinning B-4): 3.2 times Hoerner's value at L/D 3, 0.55 at L/D 21 (1136).
+- **A cross-batch failure**: batch V's folder rename against round 15's scan of raw writes (`tests/test_config.py`); named in its list by the lead.
+
+### Seen on the staging copy (`:8741`, the merged code; the lead, in a browser and with `curl`)
+
+- A stored three-robot result: 1,256,865 bytes plain, 185,396 gzipped.
+- A fresh four-robot mission (`bcf01978`: glider, boat following it then holding, quad, Skiff; real weather 2023-03-07T17:00Z, the zone accepted and stored as naive UTC): the glider has a null throttle on 901 of 901 rows, no "motor" line and "Deepest point: 101.2 m"; the boat's lines read "A motor is at full power" / "No motor is at full power any more" and its hold after the follow stays within 8.6 m; the Skiff's line is "Stopped: capsized" at 1 s and its rows after that show it drifting (speed 0.28 m/s, g 0.80, power 0); the page shows "arrives in 3 min in 50% of runs", the kinds from the result, and the CSV has the `surfaces_*` columns with an empty throttle for the glider.
+- A quad started at 0 m with a tolerance of 0 is refused with the new sentence (400).
+- No new console error. The first weather request for a map of no size is gone.
+- Runs made on 2026-11-30 keep the timeline stored with them (the old "Motors at full power" sentence): stored results are not rewritten.
+
+### The Skiff's capsize (found by the lead in that fresh run)
+
+HANDOFF had "the sample Skiff capsizes in its first second ... seen, not looked into". In `bcf01978` the Skiff reads roll 20.7 degrees at 1 s with a fluid force of 2.4 times its weight at 0 s, is marked capsized, and then never rolls past 1.2 degrees in the remaining 15 minutes of the same sea. A boat is placed at its calm-water depth before its wave field exists. Batch L measures and fixes the launch pose; its result is in `handback_l.md` and DECISIONS.
