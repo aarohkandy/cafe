@@ -6,7 +6,11 @@ Written by the lead session when the user paused it to hand the work to another 
 
 The lead paused here at the user's request, mid round 8. Everything below is exact, except that **round 8, then round 9, then round 10, then round 11, then round 12, then round 13, then round 14 (and then rounds 15, 16, 17, 18, 19, 20, 21, 22 and 23, the newest block first) have since been fixed and merged** (the next blocks); the branch-by-branch list after it is history.
 
-### 2026-12-01: the final adversarial review and its fixes (read this block first)
+### 2026-12-06: the app is on the new, small server (read this first)
+
+On 2026-12-05 the server session moved every service of homebase to `homebase-base` (2 burstable vCPU, 8 GB, same tailnet address `100.108.213.121`; `~/az_serv/docs/AI.md`). The old 8 vCPU / 64 GB VM is deallocated. Checked by this session (DECISIONS 1151, 1152): the code there is the reviewed `e7a464f`; the README's example came out the same; a mission run again there gives the same verdicts and numbers, the same to the last digits for a glider and within 18.5 m of the old track for a boat holding station (the two processors round differently). The cafe worker there has 2 CPUs and 4 GB (`CAFE_NPROC=2`). **A robot's setup (its CFD) has not been tried there**: at 2 CPUs a torpedo-sized robot is roughly a day, and the box's CPU credits (238 on 2026-12-06 07:00 UTC, earning about 24 an hour at its idle load) last about 2.5 h at both cores; after that the whole box, every service on it, runs at its 40 % baseline. The pre-mission simulator never ran on homebase since 2026-11-23 and does not now (no `cafe-pm` image): orca, as before.
+
+### 2026-12-01: the final adversarial review and its fixes
 
 The owner asked for a last hostile review of everything, then a push: "check everything including algorithms, website, all of it". Done on branch `mission-story`; DECISIONS 1117 to 1148; the whole record is `review/final_2026-12-01/` (`merged.md` first: every finding, how it was verified, the ruling, the outcome).
 - **What was done:** eight read-only reviewers, one scope each; 67 findings; the lead checked the serious ones in the code and on real runs; seven fix builders in their own branches (`fin-web`, `fin-s`, `fin-v`, `fin-h`, `fin-f`, `fin-p`, `fin-l`, all merged, the worktrees `../cafe-fin-*` can go); each fix has a test that failed on `8d137f7`.

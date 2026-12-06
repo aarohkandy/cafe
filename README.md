@@ -112,6 +112,8 @@ On 2023-03-07 17:00 UTC at 10° N, 95° W, using WRF wind, HYCOM currents and WA
 | Petrel glider surveys 2 km north at 5–100 m; Tern boat stays over it (1 km modem); Gnat quad relays 30 m above the boat for 20 min, then flies home (300 m radio) | Both range requirements **GO** (the pairs peak at 222 m and 55 m apart). Glider GO (79 min); boat GO (within 11 m of the glider). Quad **MARGINAL**: it lands with 22 % battery and runs flat in 1 of 15 runs, so shorten its stint or carry more battery. |
 | Same glider deployed 8 km from a boat holding station, 2 km modem | Link **NO-GO**: never in range, 9.4 km apart. The glider also can't cover its 2 km in the 1 h given (0.33 m/s). |
 
+Measured again on 2026-12-05 with the code of the final review and the example robots' setup run again (missions `ce7161d4` and `0e63fecc`): every number above came out the same (DECISIONS 1151).
+
 These are the example platforms. Swap in the real designs when their numbers arrive. Their design ids (what
 `design` takes in a mission or live session):
 

@@ -19,7 +19,7 @@ Read these before changing anything, in this order:
 
 ## Running things
 
-**Never run tests or pipelines on the laptop.** It has Python 3.9; the package needs 3.12 in the `cafe-pm` image on homebase.
+**Never run tests or pipelines on the laptop.** It has Python 3.9; the package needs 3.12 in the `cafe-pm` image. **Run them on orca:** `PM_HOST=cafe-orca PM_RUNTIME=proot` in front of `bin/pmx.sh` (below). The runners' default host is still homebase (`100.108.213.121`), which since 2026-12-05 is the small `homebase-base` (2 vCPU, 8 GB) and holds no `cafe-pm` image: a `./pm.sh` or a `bin/pmx.sh` with no `PM_HOST` syncs there and then fails to start.
 
 - `./pm.sh <cmd>` syncs to the shared `~/work/cafe/pm` with `--delete`, for the one checkout that owns it (`~/work/cafe/pm.owner` names it; a sync from another checkout is refused, `PM_TAKE=1` takes it over) and runs `<cmd>` in the image. Data is `~/work/cafe/pmdata`, mounted at `/data`.
 - `PMX=pm_<you> PM_CPUS=2 bin/pmx.sh <cmd>` syncs with `--delete` to your own `~/work/cafe/pm_<you>`. Use this whenever another agent may be working. `bin/pmx.sh` records the checkout that owns `pm_<you>` in `.pmx.owner` and refuses a sync from another checkout (exit 1, nothing sent), or while a `TM=` job of that directory runs; `PM_TAKE=1` takes it over (needed once from a fresh worktree). The defaults on this path are `PM_CPUS=2` and `PM_MEM=12g` (12g is the least that plans the demo mission); `./pm.sh` keeps the whole box, 8 and 28g. `PM_CPUS` must be a whole number (`1.5` is refused), and `PM_MEM`, `PM_SHM`, `PM_THREADS`, `CAFE_MIN_FREE_GB` and `TM` are checked the same way by `bin/pm_checks.sh`: anything not plain exits 2 with nothing sent. `PMX` must start with `pm_` (anything else is refused with exit 2); `pm.sh` and `bin/pmx.sh` share one exclude list for what the server writes, `bin/sync_filters`.
@@ -50,7 +50,8 @@ Read these before changing anything, in this order:
 
 ## homebase and money
 
-- homebase is the user's shared server; other people's services run in Docker there. Read `~/az_serv/CLAUDE.md` before doing anything beyond running cafe jobs.
+- homebase is the user's shared server; other people's services run in Docker there. Read `~/az_serv/CLAUDE.md` and `~/az_serv/docs/AI.md` before doing anything beyond running cafe jobs.
+- **Since 2026-12-05 the tailnet address `100.108.213.121` is a different, much smaller VM, `homebase-base`: 2 burstable vCPU, 8 GB, for every service of the box** (the server session moved them; the old 8 vCPU / 64 GB `homebase` VM runs nothing). The app runs there as before (`~/services/cafe`, `~/work/cafe`), with the worker capped at 2 CPUs and 4 GB (`CAFE_NPROC=2`, was 6 and 16 GB). A mission runs there as before (one process, about one core; DECISIONS 1152). A robot's setup (hours of CFD) has not been tried there: it may run out of its 4 GB, and sustained load past the B-series baseline drains the box's CPU credits and slows every service on it. Ask the owner before starting one there.
 - **Read `~/az_serv/docs/MONEY.md` before creating, resizing or deallocating any Azure resource.** The credits are an Azure Sponsorship with the spending limit off, so over-spend charges the owner's card. Name the resource and the cost, and get the owner's yes first.
 - Never run `box down` or `box resize`: both restart or stop everything on the box.
 - Docker containers for cafe use `--ulimit core=0` (both runners do). A crashing mutmut once filled the disk with core dumps.
@@ -63,4 +64,4 @@ One session at a time leads: it runs the review rounds, the builder batches per 
   `git worktree add ../cafe-<task> -b <task> premission-step4`
 - **Never use `git stash`.** The stash list is shared by every worktree of the repo, so two agents' stashes cross (it happened in round 6). To run a test on the unfixed code, use a throwaway `git worktree add --detach` or a scratch copy on homebase.
 - **Use only your own homebase directory**, `pm_<you>`. Do not touch `pm_int*`, `pm_q*`, `pm_r*`, `pm_rev*`, `pm_merge*`, `pm_mut`, `pmdata/runs/*`, `pmdata/dtmb5415` or `pmdata/cache`.
-- **CPU share:** the box has 8 vCPU and 64 GB. Keep to 2 CPUs unless the lead says the box is free.
+- **CPU share:** jobs run on orca, which is shared with another person: keep to 2 CPUs unless the lead says it is free. homebase (`homebase-base`, 2 vCPU, 8 GB) runs no cafe job but the app itself.
