@@ -2,8 +2,8 @@
 
 `GET /api/missions/{id}` returns `result.drones.<robot>`. Everything below is for that robot's **nominal run**: sample 0, the run with no Monte Carlo
 errors (no wind or current error, no thrust, drag or battery scatter, no start-time jitter). Its waves and gusts are still one random realisation
-(its own wave phases and Dryden gust draw, set by the mission's `seed`), so its forces and g-load change with the seed. The other samples (1 to B-1) are the Monte Carlo
-runs behind the verdict; the track keeps only the nominal one in full (`lat`, `lon`, `z`, `roll`, `pitch`, `yaw`, `wh` and `leg` are lists of up
+(its own wave phases and Dryden gust draw, set by the mission's `seed`), so its forces and g-load change with the seed. The other samples (1 to B-1)
+are the Monte Carlo runs behind the verdict; the track keeps only the nominal one in full (`lat`, `lon`, `z`, `roll`, `pitch`, `yaw`, `wh` and `leg` are lists of up
 to 8 samples, index 0 is the nominal run). Telemetry keys (`spd`, `spd_w`, `pw`, `g`, `thr`, `f`) hold the nominal run only. The result also stores,
 per robot, `kind` (`uav`, `usv`, `uuv`) and `battery_wh` (the nominal run's usable capacity); a run made before 2026-12-01 lacks them, and the app
 then reads the design's `spec.json` as it is now.
@@ -41,11 +41,11 @@ then reads the design's `spec.json` as it is now.
 
 Weight is not in the track: it is `(mass + trim) * 9.81` along world down (so spread over the body axes by the attitude), where `trim` is 0 except
 for a glider, which is ballasted neutral for the water at its launch point (`trim = (launch density - 1025) * volume`). Linear damping (the
-vehicle's `linear_damp`, radiation damping from the hull's BEM) and the Coriolis and added-mass terms of the motion are in no reported force, so the forces in `f` do not add up to mass times
-acceleration.
+vehicle's `linear_damp`, radiation damping from the hull's BEM) and the Coriolis and added-mass terms of the motion are in no reported force, so the
+forces in `f` do not add up to mass times acceleration.
 
 Once the robot is finished (parked) it is held where it stopped, and so is a dead quad: `f` is `[0, 0, 0]`, `pw`, `spd` and `spd_w` are 0, `thr`
-is 0 and `g` is null. A dead boat or sub (capsized, aground, battery empty) is still in the water and drifts with zero command: its position,
+is 0 and `g` is null. A dead boat or sub (a capsized boat, a robot aground, an empty battery) is still in the water and drifts with zero command: its position,
 `spd`, `spd_w`, `g` and `f` are what the physics gives (a sub with positive buoyancy rises), `pw` is 0 (no energy is drawn) and `thr` is 0 (null
 with no propeller). Runs made before telemetry existed lack `spd`, `spd_w`, `pw`, `g`, `thr` and `f`; everything else is there.
 
@@ -68,7 +68,7 @@ others (below rated depth, below collapse depth, hit the seafloor, statically un
 driving and can still finish its legs, so an `end` line may follow. The timeline names the nominal run's **first** failure only: a sub that goes
 below its rated depth and later empties its battery shows the depth line, not the battery one.
 
-`peaks` is `{key: {v, t}}`, the largest value and its time, only for the keys the track supports: `thrust_n` (propellers only), `drag_n` (norm of the
+`peaks` is `{key: {v, t}}`, the largest value and its time, only for the keys the track supports: `thrust_n` (propellers only: 0 for a glider, which then has no "Largest thrust" line), `drag_n` (norm of the
 force vector), `g`, `roll_deg` (absolute), `speed_mps` (over ground, horizontal), `power_w`. Peaks and the "Largest ..." and "Highest load" lines are
 the largest of the **once-a-second readings** of the track, each the state of the last physics step before that second (a quad steps at 400 Hz, a
 boat at 50 Hz): a wave slam, a gust or a rotor transient shorter than a second can fall between two readings and be missed, so a peak is a lower
